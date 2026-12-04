@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 
 async function connectDB() {
     try {
+        const mongoUri = process.env.MONGO_URI?.trim() || process.env.MONGODB_URI?.trim();
         const {
             MONGODB_HOST: host,
             MONGODB_PORT: port = "27017",
@@ -9,15 +10,15 @@ async function connectDB() {
             MONGODB_USERNAME: username,
             MONGODB_PASSWORD: password,
             MONGODB_AUTH_SOURCE: authSource = database,
-            MONGO_URI,
-            MONGODB_URI,
         } = process.env;
         const hasFieldConfig = [
             host, process.env.MONGODB_PORT, database, username, password,
             process.env.MONGODB_AUTH_SOURCE,
         ].some((value) => value !== undefined);
 
-        if (hasFieldConfig) {
+        if (mongoUri) {
+            await mongoose.connect(mongoUri);
+        } else if (hasFieldConfig) {
             if (!host?.trim() || !database?.trim() || !username?.trim() || !password || !authSource?.trim()) {
                 throw new Error("Vui lòng cấu hình đầy đủ máy chủ, cơ sở dữ liệu, tài khoản và mật khẩu MongoDB");
             }
@@ -33,11 +34,7 @@ async function connectDB() {
                 authSource,
             });
         } else {
-            const mongoUri = MONGO_URI || MONGODB_URI;
-            if (!mongoUri) {
-                throw new Error("Vui lòng cấu hình kết nối MongoDB trong server/.env");
-            }
-            await mongoose.connect(mongoUri);
+            throw new Error("Vui lòng cấu hình kết nối MongoDB trong server/.env");
         }
 
         console.log("Đã kết nối MongoDB");
