@@ -18,6 +18,8 @@ npm start
 
 `setup` tự tạo `server/.env` với cấu hình MongoDB cục bộ. Chạy `seed` một lần trên cơ sở dữ liệu trống để tạo dữ liệu và tài khoản demo.
 
+Nếu đã có database demo, chạy `npm run seed -- --extend` trong `server` để bổ sung món, bước nấu và đánh giá mẫu mà vẫn giữ các thực đơn đã lưu.
+
 Mở terminal khác tại thư mục gốc để chạy **giao diện**.
 
 ```bash
@@ -34,6 +36,7 @@ Mở [localhost:3000](http://localhost:3000). Nếu cổng `5000` đã được 
 | --- | --- | --- |
 | Khách | Mở trang chủ | — |
 | Thành viên | `member1@gmail.com` hoặc `member2@gmail.com` | `123456` |
+| Thành viên thứ ba | `member3@example.com` | `123456` |
 | Admin | `admin@gmail.com` | `123456` |
 
 ## Kiểm tra nhanh
