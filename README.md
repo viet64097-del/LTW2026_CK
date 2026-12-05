@@ -6,15 +6,15 @@
 
 Mỗi người có thể chạy giao diện, backend và MongoDB trên máy của mình. Các bước dưới đây tạo một bản demo độc lập với tài khoản và dữ liệu mẫu. Cần Node.js 20.19 trở lên và dịch vụ MongoDB Community Server đang chạy tại `127.0.0.1:27017`. Compass là tùy chọn để xem dữ liệu. [Cài MongoDB Community Server theo hệ điều hành](https://www.mongodb.com/docs/manual/administration/install-community/)
 
-1. Từ thư mục gốc, cài đặt backend và tạo khóa JWT.
+1. Từ thư mục gốc, cài đặt và thiết lập backend.
 
    ```bash
    cd server
    npm ci
-   node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+   npm run setup
    ```
 
-   Nếu chưa có `server/.env`, chạy `cp .env.example .env` trên macOS/Linux hoặc `Copy-Item .env.example .env` trong PowerShell. Điền khóa vừa tạo vào `JWT_SECRET`. Cấu hình mẫu đã có `MONGO_URI=mongodb://127.0.0.1:27017/Cooker_DB` cho MongoDB cục bộ trên loopback. Nếu MongoDB yêu cầu xác thực hoặc cả nhóm dùng chung dữ liệu, chọn cấu hình tương ứng bên dưới. Giữ `.env` trên máy của bạn.
+   `npm run setup` dùng `.env.example` để tạo `server/.env` với một khóa JWT riêng và địa chỉ `mongodb://127.0.0.1:27017/Cooker_DB`. Lần chạy tiếp theo dùng lại cấu hình hiện có. Nếu MongoDB yêu cầu xác thực hoặc cả nhóm dùng chung dữ liệu, chọn cấu hình tương ứng bên dưới.
 
 2. Từ thư mục `server`, nạp dữ liệu demo vào database trống trước lần chạy đầu. Đây là bước tạo tài khoản admin, danh mục và công thức mẫu. Sau đó khởi động backend.
 
