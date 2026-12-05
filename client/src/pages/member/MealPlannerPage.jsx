@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
+import ActionDialog from '../../components/common/ActionDialog';
 import SelectRecipeModal from '../../components/mealPlan/SelectRecipeModal';
 import GroceryListPanel from '../../components/mealPlan/GroceryListPanel';
 import { clearSaveError, loadWeekPlan, saveWeekPlan, selectWeekPlan } from '../../redux/mealPlanSlice';
@@ -30,6 +31,7 @@ function MealPlanWeek({ days, accountId, token, weekStart }) {
   const dispatch = useDispatch();
   const plan = useSelector((state) => selectWeekPlan(state, accountId, weekStart));
   const [activeSlot, setActiveSlot] = useState(null);
+  const [confirmClear, setConfirmClear] = useState(false);
   const entries = plan?.entries ?? EMPTY_ENTRIES;
   const isLoading = !plan || Boolean(plan.loadRequestId);
   const isSaving = Boolean(plan?.saveRequestId);
@@ -58,9 +60,9 @@ function MealPlanWeek({ days, accountId, token, weekStart }) {
 
   const handleRemove = (id) => updatePlan({ type: 'remove', id });
 
-  const handleClearAll = () => {
-    if (!window.confirm('Bạn có chắc muốn xóa toàn bộ thực đơn tuần này?')) return;
-    updatePlan({ type: 'clear' });
+  const handleClearAll = async () => {
+    const result = await updatePlan({ type: 'clear' });
+    if (saveWeekPlan.fulfilled.match(result)) setConfirmClear(false);
   };
   const handleExportPDF = () => {
     window.print();
@@ -105,7 +107,10 @@ function MealPlanWeek({ days, accountId, token, weekStart }) {
 
           <button
             type="button"
-            onClick={handleClearAll}
+            onClick={() => {
+              dispatch(clearSaveError());
+              setConfirmClear(true);
+            }}
             disabled={totalScheduled === 0 || isSaving || isLoading}
             style={{
               ...styles.clearBtn,
@@ -118,7 +123,7 @@ function MealPlanWeek({ days, accountId, token, weekStart }) {
       </div>
 
       {isLoading && <p role="status">Đang tải thực đơn…</p>}
-      {error && !activeSlot && <p role="alert">{error}</p>}
+      {error && !activeSlot && !confirmClear && <p role="alert">{error}</p>}
 
       <div style={styles.tableWrapper}>
         <table style={styles.table}>
@@ -188,7 +193,7 @@ function MealPlanWeek({ days, accountId, token, weekStart }) {
           </tbody>
         </table>
       </div>
-      <GroceryListPanel groceryList={groceryList} />
+      <GroceryListPanel groceryList={groceryList} storageKey={`mealPlan:grocery:${accountId}:${weekStart}`} />
       {activeSlot && (
         <SelectRecipeModal
           dayLabel={activeSlot.dayLabel}
@@ -205,6 +210,25 @@ function MealPlanWeek({ days, accountId, token, weekStart }) {
             setActiveSlot(null);
           }}
         />
+      )}
+      {confirmClear && (
+        <ActionDialog
+          title="Xóa toàn bộ thực đơn tuần?"
+          confirmLabel="Xóa thực đơn"
+          cancelLabel="Hủy"
+          busy={isSaving}
+          busyLabel="Đang xóa…"
+          confirmDisabled={isLoading}
+          error={plan?.saveError}
+          destructive
+          onConfirm={handleClearAll}
+          onClose={() => {
+            dispatch(clearSaveError());
+            setConfirmClear(false);
+          }}
+        >
+          Tất cả món đã lên lịch trong tuần này sẽ bị xóa.
+        </ActionDialog>
       )}
     </div>
   );

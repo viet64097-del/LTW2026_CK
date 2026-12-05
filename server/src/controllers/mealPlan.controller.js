@@ -39,7 +39,7 @@ exports.listMealPlans = async (req, res, next) => {
     }
 
     const mealPlans = await MealPlan.find(filter)
-      .populate("recipeId", "title imageUrl cookingTime servings ingredient status")
+      .populate("recipeId", "title imageUrl cookingTime servings ingredient ingredients status")
       .sort({ date: 1, mealType: 1, _id: 1 });
 
     res.json({ data: mealPlans });
@@ -102,10 +102,10 @@ exports.getShoppingList = async (req, res, next) => {
       });
     }
 
-    const mealPlans = await MealPlan.find(filter).populate("recipeId", "title ingredient");
+    const mealPlans = await MealPlan.find(filter).populate("recipeId", "title ingredient ingredients");
 
     const grouped = mealPlans.reduce((allIngredients, mealPlan) => {
-      const ingredients = mealPlan.recipeId?.ingredient || [];
+      const ingredients = mealPlan.recipeId?.toJSON().ingredient ?? [];
 
       return ingredients.reduce((groups, item) => {
         const name = item.name.trim();

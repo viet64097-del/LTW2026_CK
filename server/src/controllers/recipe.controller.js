@@ -358,18 +358,38 @@ exports.searchByIngredients = async (req, res, next) => {
     );
 
     const [result] = await Recipe.aggregate([
-      { $match: { status: "approved", "ingredient.name": { $in: ingredientNames } } },
+      {
+        $match: {
+          status: "approved",
+          $or: [
+            { "ingredient.name": { $in: ingredientNames } },
+            { "ingredients.name": { $in: ingredientNames } },
+          ],
+        },
+      },
       {
         $addFields: {
           matchedIngredientNames: {
             $filter: {
               input: { $literal: ingredientNames },
               as: "name",
-              cond: { $in: ["$$name", "$ingredient.name"] },
+              cond: {
+                $in: [
+                  "$$name",
+                  {
+                    $cond: [
+                      { $ne: [{ $ifNull: ["$ingredient", []] }, []] },
+                      { $ifNull: ["$ingredient.name", []] },
+                      { $ifNull: ["$ingredients.name", []] },
+                    ],
+                  },
+                ],
+              },
             },
           },
         },
       },
+      { $match: { "matchedIngredientNames.0": { $exists: true } } },
       {
         $addFields: {
           matchedIngredientCount: { $size: "$matchedIngredientNames" },
@@ -394,7 +414,7 @@ exports.searchByIngredients = async (req, res, next) => {
       },
     ]).collation({ locale: "vi", strength: 2 });
 
-    const recipes = result?.data || [];
+    const recipes = (result?.data || []).map(Recipe.normalizeLegacyFields);
     const total = result?.metadata[0]?.total || 0;
     await Recipe.populate(recipes, [
       { path: "authorId", select: "name" },

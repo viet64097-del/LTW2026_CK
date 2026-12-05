@@ -1,18 +1,39 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
-export default function GroceryListPanel({ groceryList }) {
-    const [checkedKeys, setCheckedKeys] = useState({});
+function loadCheckedKeys(storageKey) {
+    try {
+        const saved = JSON.parse(localStorage.getItem(storageKey));
+        return Array.isArray(saved) ? saved.filter((key) => typeof key === 'string') : [];
+    } catch {
+        return [];
+    }
+}
+
+export default function GroceryListPanel({ groceryList, storageKey }) {
+    const [checkedKeys, setCheckedKeys] = useState(() => loadCheckedKeys(storageKey));
+    const checked = new Set(checkedKeys);
+
+    useEffect(() => {
+        try {
+            if (checkedKeys.length > 0) {
+                localStorage.setItem(storageKey, JSON.stringify(checkedKeys));
+            } else {
+                localStorage.removeItem(storageKey);
+            }
+        } catch {
+            // The current checklist remains usable when storage is unavailable.
+        }
+    }, [checkedKeys, storageKey]);
 
     const toggleItem = (key) => {
-        setCheckedKeys((prev) => ({
-            ...prev,
-            [key]: !prev[key]
-        }));
+        setCheckedKeys((previous) => previous.includes(key)
+            ? previous.filter((item) => item !== key)
+            : [...previous, key]);
     };
 
-    const resetChecked = () => setCheckedKeys({});
+    const resetChecked = () => setCheckedKeys([]);
 
-    const boughtCount = groceryList.filter((item) => checkedKeys[item.key]).length;
+    const boughtCount = groceryList.filter((item) => checked.has(item.key)).length;
 
     const formatQuantity = (qty) => {
         return Number.isInteger(qty) ? qty : Number(qty.toFixed(2));
@@ -49,7 +70,7 @@ export default function GroceryListPanel({ groceryList }) {
             ) : (
                 <div style={styles.grid}>
                     {groceryList.map((item) => {
-                        const isChecked = Boolean(checkedKeys[item.key]);
+                        const isChecked = checked.has(item.key);
                         return (
                             <label
                                 key={item.key}

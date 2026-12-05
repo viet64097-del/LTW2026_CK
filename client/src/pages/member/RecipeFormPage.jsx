@@ -258,10 +258,10 @@ function RecipeForm({ id }) {
             if (isEditMode) await recipeApi.update(id, payload);
             else await recipeApi.create(payload);
 
-            const recipeNotice = isEditMode
-                ? 'Đã cập nhật công thức.'
-                : 'Đã gửi công thức. Bài viết đang chờ quản trị viên duyệt.';
-            navigate('/my-recipes', { state: { recipeNotice } });
+            const state = isEditMode
+                ? { recipeNotice: 'Đã cập nhật công thức.' }
+                : { recipeCreated: true };
+            navigate('/my-recipes', { state });
         } catch (err) {
             setError(err.response?.data?.message || 'Chưa thể lưu công thức. Vui lòng thử lại.');
         } finally {
