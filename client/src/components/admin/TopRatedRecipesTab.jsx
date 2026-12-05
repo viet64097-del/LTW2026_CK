@@ -1,11 +1,30 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { MOCK_RECIPES } from '../../utils/mockData';
+import { adminApi } from '../../api/adminApi';
+import { resolveMediaURL } from '../../utils/recipeData';
 
 export default function TopRatedRecipesTab() {
-  const topRecipes = [...MOCK_RECIPES]
-    .filter((r) => r.status === 'approved')
-    .sort((a, b) => (b.avgRating || 0) - (a.avgRating || 0));
+  const [ranking, setRanking] = useState(null);
+  const [loadError, setLoadError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    adminApi.getTopRatedRecipes(controller.signal)
+      .then((response) => {
+        if (!controller.signal.aborted) setRanking(response);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setLoadError(error.response?.data?.message || 'Không tải được bảng xếp hạng.');
+        }
+      });
+    return () => controller.abort();
+  }, []);
+
+  if (loadError) return <p role="alert">{loadError}</p>;
+  if (!ranking) return <p role="status">Đang tải bảng xếp hạng…</p>;
+
+  const { data: topRecipes, approvedCount } = ranking;
 
   const getRankBadge = (index) => {
     if (index === 0) return '🥇 #1';
@@ -19,12 +38,12 @@ export default function TopRatedRecipesTab() {
       <div style={styles.summaryRow}>
         <div style={styles.statCard}>
           <span style={styles.statLabel}>Tổng công thức đã duyệt</span>
-          <strong style={styles.statValue}>{topRecipes.length} món</strong>
+          <strong style={styles.statValue}>{approvedCount} món</strong>
         </div>
         <div style={styles.statCard}>
           <span style={styles.statLabel}>Điểm đánh giá cao nhất</span>
           <strong style={styles.statValue}>
-            {topRecipes[0]?.avgRating || 0} / 5 ⭐
+            {topRecipes[0] ? `${topRecipes[0].averageRating} / 5 ⭐` : 'Chưa có'}
           </strong>
         </div>
         <div style={styles.statCard}>
@@ -47,8 +66,11 @@ export default function TopRatedRecipesTab() {
             </tr>
           </thead>
           <tbody>
+            {topRecipes.length === 0 && (
+              <tr><td colSpan={5} style={styles.td}>Chưa có đánh giá hiển thị cho công thức đã duyệt.</td></tr>
+            )}
             {topRecipes.map((recipe, idx) => (
-              <tr key={recipe._id}>
+              <tr key={recipe.recipeId}>
                 <td style={styles.td}>
                   <strong style={{ fontSize: idx < 3 ? '16px' : '14px' }}>
                     {getRankBadge(idx)}
@@ -56,21 +78,17 @@ export default function TopRatedRecipesTab() {
                 </td>
                 <td style={styles.td}>
                   <div style={styles.recipeCell}>
-                    <img
-                      src={recipe.thumbnail}
-                      alt={recipe.title}
-                      style={styles.thumb}
-                    />
-                    <Link to={`/recipes/${recipe._id}`} style={styles.titleLink}>
+                    {recipe.imageUrl && <img src={resolveMediaURL(recipe.imageUrl)} alt="" style={styles.thumb} />}
+                    <Link to={`/recipes/${recipe.recipeId}`} style={styles.titleLink}>
                       {recipe.title}
                     </Link>
                   </div>
                 </td>
-                <td style={styles.td}>{recipe.category?.name || '—'}</td>
-                <td style={styles.td}>{recipe.author?.name || 'Thành viên'}</td>
+                <td style={styles.td}>{recipe.categoryName || '—'}</td>
+                <td style={styles.td}>{recipe.authorName || 'Thành viên'}</td>
                 <td style={{ ...styles.td, textAlign: 'right' }}>
                   <span style={styles.ratingBadge}>
-                    ⭐ {recipe.avgRating || 0} / 5
+                    ⭐ {recipe.averageRating} / 5
                   </span>
                 </td>
               </tr>

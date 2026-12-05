@@ -1,56 +1,92 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState } from 'react';
 import RecipeCard from '../../components/recipe/RecipeCard';
+import RecipePagination from '../../components/recipe/RecipePagination';
 import FilterBar from '../../components/recipe/FilterBar';
+import { adminApi } from '../../api/adminApi';
+import { recipeApi } from '../../api/recipeApi';
 import { useDebounce } from '../../hooks/useDebounce';
-import { MOCK_RECIPES } from '../../utils/mockData';
+import { toRecipe } from '../../utils/recipeData';
 
 const INITIAL_FILTERS = {
   categoryId: '',
   maxCookTime: '',
   difficulty: ''
 };
+const EMPTY_RESULT = { recipes: [], total: 0, totalPages: 0 };
 
 export default function HomePage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [filters, setFilters] = useState(INITIAL_FILTERS);
+  const [categories, setCategories] = useState([]);
+  const [categoryError, setCategoryError] = useState('');
+  const [page, setPage] = useState(1);
+  const [result, setResult] = useState(EMPTY_RESULT);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   const debouncedSearch = useDebounce(searchTerm, 500);
   const isTyping = searchTerm !== debouncedSearch;
 
   const handleFilterChange = (field, value) => {
     setFilters((prev) => ({ ...prev, [field]: value }));
+    setPage(1);
+  };
+
+  const handleSearchChange = (value) => {
+    setSearchTerm(value);
+    setPage(1);
   };
 
   const handleResetAll = () => {
-    setSearchTerm('');
+    handleSearchChange('');
     setFilters(INITIAL_FILTERS);
   };
 
-  const filteredRecipes = useMemo(() => {
-    const keyword = debouncedSearch.trim().toLowerCase();
+  useEffect(() => {
+    const controller = new AbortController();
+    adminApi.getCategories(controller.signal)
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setCategories(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCategoryError('Chưa tải được danh sách loại món.');
+      });
+    return () => controller.abort();
+  }, []);
 
-    return MOCK_RECIPES.filter((recipe) => {
-      if (recipe.status !== 'approved') return false;
+  useEffect(() => {
+    if (isTyping) return undefined;
 
-      if (keyword && !recipe.title.toLowerCase().includes(keyword)) {
-        return false;
-      }
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
 
-      if (filters.categoryId && recipe.category._id !== filters.categoryId) {
-        return false;
-      }
+    recipeApi.getAll({
+      page,
+      search: debouncedSearch.trim(),
+      categoryId: filters.categoryId || undefined,
+      maxCookingTime: filters.maxCookTime || undefined,
+      difficulty: filters.difficulty || undefined
+    }, controller.signal)
+      .then(({ data, pagination }) => {
+        if (!controller.signal.aborted) {
+          setResult({ recipes: data.map(toRecipe), total: pagination.total, totalPages: pagination.totalPages });
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setResult(EMPTY_RESULT);
+          setError('Chưa tải được danh sách công thức.');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
 
-      if (filters.maxCookTime && recipe.cookTime > Number(filters.maxCookTime)) {
-        return false;
-      }
+    return () => controller.abort();
+  }, [debouncedSearch, filters, isTyping, page]);
 
-      if (filters.difficulty && recipe.difficulty !== filters.difficulty) {
-        return false;
-      }
-
-      return true;
-    });
-  }, [debouncedSearch, filters]);
+  const isLoading = loading || isTyping;
 
   return (
     <div style={styles.container}>
@@ -66,13 +102,13 @@ export default function HomePage() {
             type="text"
             placeholder="Nhập tên món ăn cần tìm (ví dụ: Bò lúc lắc, Canh cà chua...)"
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => handleSearchChange(e.target.value)}
             style={styles.searchInput}
           />
           {searchTerm && (
             <button
               type="button"
-              onClick={() => setSearchTerm('')}
+              onClick={() => handleSearchChange('')}
               style={styles.clearInputBtn}
               title="Xóa từ khóa"
             >
@@ -96,18 +132,24 @@ export default function HomePage() {
       </div>
 
       <FilterBar
+        categories={categories}
         filters={filters}
         onFilterChange={handleFilterChange}
         onResetFilters={handleResetAll}
       />
+      {categoryError && <p role="alert">{categoryError}</p>}
 
       <div style={styles.resultHeader}>
         <h2 style={{ margin: 0, fontSize: '20px' }}>
-          Danh sách món ăn ({filteredRecipes.length} kết quả)
+          Danh sách món ăn{!isLoading && !error && ` (${result.total} kết quả)`}
         </h2>
       </div>
 
-      {filteredRecipes.length === 0 ? (
+      {isLoading ? (
+        <p role="status">Đang tải công thức…</p>
+      ) : error ? (
+        <p role="alert">{error}</p>
+      ) : result.recipes.length === 0 ? (
         <div style={styles.emptyBox}>
           <p style={{ margin: '0 0 12px 0', color: '#6b7280' }}>
             Không tìm thấy công thức nào khớp với từ khóa hoặc bộ lọc hiện tại.
@@ -118,11 +160,12 @@ export default function HomePage() {
         </div>
       ) : (
         <div style={styles.grid}>
-          {filteredRecipes.map((recipe) => (
+          {result.recipes.map((recipe) => (
             <RecipeCard key={recipe._id} recipe={recipe} />
           ))}
         </div>
       )}
+      {!isLoading && !error && <RecipePagination page={page} totalPages={result.totalPages} onPageChange={setPage} />}
     </div>
   );
 }

@@ -1,24 +1,9 @@
 import React from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { useSelector, useDispatch } from 'react-redux';
-import { toggleFavoriteRecipe } from '../../redux/authSlice';
+import { Link } from 'react-router-dom';
+import { useFavoriteRecipe } from '../../hooks/useFavoriteRecipe';
 
 export default function RecipeCard({ recipe, matchedCount, totalSelected }) {
-  const { isAuthenticated, user } = useSelector((state) => state.auth);
-  const dispatch = useDispatch();
-  const navigate = useNavigate();
-
-  const isFavorite = user?.favorites?.includes(recipe._id);
-
-  const handleToggleFavorite = (e) => {
-    e.preventDefault();
-    if (!isAuthenticated) {
-      alert('Vui lòng đăng nhập để lưu món ăn yêu thích!');
-      navigate('/login');
-      return;
-    }
-    dispatch(toggleFavoriteRecipe(recipe._id));
-  };
+  const { isFavorite, savingFavorite, favoriteError, toggleFavorite } = useFavoriteRecipe(recipe._id);
 
   const getDifficultyBadgeStyle = (difficulty) => {
     if (difficulty === 'Dễ') return { background: '#dcfce7', color: '#15803d' };
@@ -31,7 +16,11 @@ export default function RecipeCard({ recipe, matchedCount, totalSelected }) {
       <div style={styles.imageWrapper}>
         <img src={recipe.thumbnail} alt={recipe.title} style={styles.image} />
         <button
-          onClick={handleToggleFavorite}
+          type="button"
+          onClick={toggleFavorite}
+          disabled={savingFavorite}
+          aria-pressed={isFavorite}
+          aria-label={isFavorite ? 'Bỏ yêu thích' : 'Lưu món yêu thích'}
           title={isFavorite ? 'Bỏ yêu thích' : 'Lưu món yêu thích'}
           style={{
             ...styles.favBtn,
@@ -60,7 +49,8 @@ export default function RecipeCard({ recipe, matchedCount, totalSelected }) {
           <h3 style={styles.title}>{recipe.title}</h3>
         </Link>
 
-        <p style={styles.author}>Bởi: {recipe.author?.name}</p>
+        {recipe.author?.name && <p style={styles.author}>Bởi: {recipe.author.name}</p>}
+        {favoriteError && <p role="alert">{favoriteError}</p>}
 
         <div style={styles.footer}>
           <span>⏱ {recipe.cookTime} phút</span>

@@ -36,20 +36,22 @@ const authSlice = createSlice({
       state.token = null;
       state.isAuthenticated = false;
     },
-    toggleFavoriteRecipe: (state, action) => {
-      if (!state.user) return;
-      const recipeId = action.payload;
+    setFavorites: (state, action) => {
+      if (state.user) state.user.favorites = action.payload;
+    },
+    setFavorite: (state, action) => {
+      const { recipeId, favorite, token } = action.payload;
+      if (!state.user || token !== state.token) return;
       const favorites = state.user.favorites || [];
       const exists = favorites.includes(recipeId);
 
-      if (exists) {
-        state.user.favorites = favorites.filter((id) => id !== recipeId);
-      } else {
-        state.user.favorites = [...favorites, recipeId];
-      }
+      if (exists === favorite) return;
+      state.user.favorites = favorite
+        ? [...favorites, recipeId]
+        : favorites.filter((id) => id !== recipeId);
     }
   }
 });
 
-export const { loginSuccess, logout, toggleFavoriteRecipe } = authSlice.actions;
+export const { loginSuccess, logout, setFavorites, setFavorite } = authSlice.actions;
 export default authSlice.reducer;

@@ -1,48 +1,62 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { MOCK_RECIPES } from '../../utils/mockData';
-
-const EXTRA_PENDING = [
-  {
-    _id: 'rec_pending_1',
-    title: 'Bánh flan caramel mềm mịn',
-    category: { _id: 'cat4', name: 'Tráng miệng' },
-    author: { _id: 'u_demo_3', name: 'Trần Minh Quân' },
-    cookTime: 45,
-    difficulty: 'Trung bình',
-    status: 'pending',
-    thumbnail: 'https://images.unsplash.com/photo-1551024506-0bccd828d307?w=600'
-  },
-  {
-    _id: 'rec_pending_2',
-    title: 'Canh chua cá lóc miền Tây',
-    category: { _id: 'cat2', name: 'Món canh' },
-    author: { _id: 'u_demo_4', name: 'Lê Thảo Vy' },
-    cookTime: 35,
-    difficulty: 'Dễ',
-    status: 'pending',
-    thumbnail: 'https://images.unsplash.com/photo-1547592166-23ac45744acd?w=600'
-  }
-];
+import { adminApi } from '../../api/adminApi';
+import { resolveMediaURL } from '../../utils/recipeData';
 
 export default function ApproveRecipesTab() {
-  const [recipes, setRecipes] = useState([...EXTRA_PENDING, ...MOCK_RECIPES]);
-  const [filterStatus, setFilterStatus] = useState('pending'); // 'pending' | 'approved' | 'rejected'
+  const [recipes, setRecipes] = useState([]);
+  const [filterStatus, setFilterStatus] = useState('pending');
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [updateError, setUpdateError] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const handleUpdateStatus = (id, newStatus) => {
-    setRecipes((prev) =>
-      prev.map((r) => (r._id === id ? { ...r, status: newStatus } : r))
-    );
+  useEffect(() => {
+    const controller = new AbortController();
+    adminApi.getRecipes(controller.signal)
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setRecipes(data);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setLoadError(error.response?.data?.message || 'Không tải được danh sách công thức.');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, []);
+
+  const handleUpdateStatus = async (id, newStatus) => {
+    setSaving(true);
+    setUpdateError('');
+    try {
+      const { data } = await adminApi.updateRecipeStatus(id, newStatus);
+      setRecipes((previous) => previous.map((recipe) => (
+        recipe._id === id ? { ...recipe, status: data.status } : recipe
+      )));
+    } catch (error) {
+      setUpdateError(error.response?.data?.message || 'Không cập nhật được trạng thái công thức.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const filteredList = recipes.filter((r) => r.status === filterStatus);
   const pendingCount = recipes.filter((r) => r.status === 'pending').length;
 
+  if (loading) return <p role="status">Đang tải công thức…</p>;
+  if (loadError) return <p role="alert">{loadError}</p>;
+
   return (
     <div>
+      {updateError && <p role="alert">{updateError}</p>}
+      {saving && <p role="status">Đang lưu trạng thái công thức…</p>}
       <div style={styles.filterRow}>
         <button
           type="button"
+          aria-pressed={filterStatus === 'pending'}
           onClick={() => setFilterStatus('pending')}
           style={{
             ...styles.filterBtn,
@@ -54,6 +68,7 @@ export default function ApproveRecipesTab() {
         </button>
         <button
           type="button"
+          aria-pressed={filterStatus === 'approved'}
           onClick={() => setFilterStatus('approved')}
           style={{
             ...styles.filterBtn,
@@ -65,11 +80,12 @@ export default function ApproveRecipesTab() {
         </button>
         <button
           type="button"
-          onClick={() => setFilterStatus('rejected')}
+          aria-pressed={filterStatus === 'hidden'}
+          onClick={() => setFilterStatus('hidden')}
           style={{
             ...styles.filterBtn,
-            backgroundColor: filterStatus === 'rejected' ? '#dc2626' : '#f3f4f6',
-            color: filterStatus === 'rejected' ? '#fff' : '#374151'
+            backgroundColor: filterStatus === 'hidden' ? '#dc2626' : '#f3f4f6',
+            color: filterStatus === 'hidden' ? '#fff' : '#374151'
           }}
         >
           ✕ Đã từ chối
@@ -82,17 +98,15 @@ export default function ApproveRecipesTab() {
         <div style={styles.list}>
           {filteredList.map((recipe) => (
             <div key={recipe._id} style={styles.card}>
-              <img src={recipe.thumbnail} alt={recipe.title} style={styles.thumb} />
+              {recipe.imageUrl && <img src={resolveMediaURL(recipe.imageUrl)} alt="" style={styles.thumb} />}
               <div style={{ flex: 1 }}>
                 <h3 style={styles.title}>
-                  <Link to={`/recipes/${recipe._id}`} style={styles.link}>
-                    {recipe.title}
-                  </Link>
+                  <Link to={`/recipes/${recipe._id}`} style={styles.link}>{recipe.title}</Link>
                 </h3>
                 <div style={styles.meta}>
-                  <span>📂 {recipe.category?.name || 'Chưa phân loại'}</span>
-                  <span>👤 {recipe.author?.name || 'Thành viên'}</span>
-                  <span>⏱ {recipe.cookTime} phút</span>
+                  <span>📂 {recipe.categoryId?.name || 'Chưa phân loại'}</span>
+                  <span>👤 {recipe.authorId?.name || 'Thành viên'}</span>
+                  <span>⏱ {recipe.cookingTime} phút</span>
                   <span>📊 {recipe.difficulty}</span>
                 </div>
               </div>
@@ -101,16 +115,18 @@ export default function ApproveRecipesTab() {
                 {recipe.status !== 'approved' && (
                   <button
                     type="button"
+                    disabled={saving}
                     onClick={() => handleUpdateStatus(recipe._id, 'approved')}
                     style={styles.approveBtn}
                   >
                     ✓ Duyệt bài
                   </button>
                 )}
-                {recipe.status !== 'rejected' && (
+                {recipe.status !== 'hidden' && (
                   <button
                     type="button"
-                    onClick={() => handleUpdateStatus(recipe._id, 'rejected')}
+                    disabled={saving}
+                    onClick={() => handleUpdateStatus(recipe._id, 'hidden')}
                     style={styles.rejectBtn}
                   >
                     ✕ Từ chối

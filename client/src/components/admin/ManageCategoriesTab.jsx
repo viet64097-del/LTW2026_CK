@@ -1,30 +1,55 @@
-import React, { useState } from 'react';
-import { CATEGORIES } from '../../utils/mockData';
+import React, { useEffect, useState } from 'react';
+import { adminApi } from '../../api/adminApi';
 
 export default function ManageCategoriesTab() {
-  const [categories, setCategories] = useState(CATEGORIES);
+  const [categories, setCategories] = useState([]);
   const [newName, setNewName] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [editingName, setEditingName] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [changeError, setChangeError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    adminApi.getCategories(controller.signal)
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setCategories(data);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setLoadError(error.response?.data?.message || 'Không tải được danh sách loại món.');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, []);
+
+  const runChange = async (change, fallbackMessage) => {
+    setChangeError('');
+    setSaving(true);
+    try {
+      await change();
+    } catch (error) {
+      setChangeError(error.response?.data?.message || fallbackMessage);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleAdd = (e) => {
     e.preventDefault();
     const trimmed = newName.trim();
     if (!trimmed) return;
 
-    const isDuplicate = categories.some(
-      (c) => c.name.toLowerCase() === trimmed.toLowerCase()
-    );
-    if (isDuplicate) {
-      alert('Loại món này đã tồn tại!');
-      return;
-    }
-
-    setCategories((prev) => [
-      ...prev,
-      { _id: `cat_${Date.now()}`, name: trimmed }
-    ]);
-    setNewName('');
+    return runChange(async () => {
+      const { data } = await adminApi.createCategory(trimmed);
+      setCategories((previous) => [...previous, data]);
+      setNewName('');
+    }, 'Không thêm được loại món.');
   };
 
   const handleStartEdit = (cat) => {
@@ -36,31 +61,42 @@ export default function ManageCategoriesTab() {
     const trimmed = editingName.trim();
     if (!trimmed) return;
 
-    setCategories((prev) =>
-      prev.map((c) => (c._id === id ? { ...c, name: trimmed } : c))
-    );
-    setEditingId(null);
-    setEditingName('');
+    return runChange(async () => {
+      const { data } = await adminApi.updateCategory(id, trimmed);
+      setCategories((previous) => previous.map((category) => category._id === id ? data : category));
+      setEditingId(null);
+      setEditingName('');
+    }, 'Không sửa được loại món.');
   };
 
   const handleDelete = (cat) => {
-    if (window.confirm(`Bạn có chắc muốn xóa loại món "${cat.name}"?`)) {
-      setCategories((prev) => prev.filter((c) => c._id !== cat._id));
-    }
+    if (!window.confirm(`Bạn có chắc muốn xóa loại món "${cat.name}"?`)) return;
+
+    return runChange(async () => {
+      await adminApi.deleteCategory(cat._id);
+      setCategories((previous) => previous.filter((category) => category._id !== cat._id));
+    }, 'Không xóa được loại món.');
   };
+
+  if (loading) return <p role="status">Đang tải loại món…</p>;
+  if (loadError) return <p role="alert">{loadError}</p>;
 
   return (
     <div>
-      {/* Form thêm loại món mới */}
+      {changeError && <p role="alert">{changeError}</p>}
+      {saving && <p role="status">Đang lưu thay đổi…</p>}
       <form onSubmit={handleAdd} style={styles.addForm}>
         <input
           type="text"
+          aria-label="Tên loại món mới"
           placeholder="Nhập tên loại món mới (vd: Đồ uống, Món chay...)"
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
           style={styles.input}
+          disabled={saving}
+          required
         />
-        <button type="submit" style={styles.addBtn}>
+        <button type="submit" disabled={saving} style={styles.addBtn}>
           + Thêm loại món
         </button>
       </form>
@@ -75,6 +111,9 @@ export default function ManageCategoriesTab() {
             </tr>
           </thead>
           <tbody>
+            {categories.length === 0 && (
+              <tr><td colSpan={3} style={styles.td}>Chưa có loại món nào.</td></tr>
+            )}
             {categories.map((cat, idx) => (
               <tr key={cat._id}>
                 <td style={styles.td}>{idx + 1}</td>
@@ -82,9 +121,11 @@ export default function ManageCategoriesTab() {
                   {editingId === cat._id ? (
                     <input
                       type="text"
+                      aria-label="Tên loại món đang sửa"
                       value={editingName}
                       onChange={(e) => setEditingName(e.target.value)}
                       style={styles.editInput}
+                      disabled={saving}
                       autoFocus
                     />
                   ) : (
@@ -96,6 +137,7 @@ export default function ManageCategoriesTab() {
                     <div style={styles.btnGroup}>
                       <button
                         type="button"
+                        disabled={saving}
                         onClick={() => handleSaveEdit(cat._id)}
                         style={styles.saveBtn}
                       >
@@ -103,6 +145,7 @@ export default function ManageCategoriesTab() {
                       </button>
                       <button
                         type="button"
+                        disabled={saving}
                         onClick={() => setEditingId(null)}
                         style={styles.cancelBtn}
                       >
@@ -113,6 +156,7 @@ export default function ManageCategoriesTab() {
                     <div style={styles.btnGroup}>
                       <button
                         type="button"
+                        disabled={saving}
                         onClick={() => handleStartEdit(cat)}
                         style={styles.editBtn}
                       >
@@ -120,6 +164,7 @@ export default function ManageCategoriesTab() {
                       </button>
                       <button
                         type="button"
+                        disabled={saving}
                         onClick={() => handleDelete(cat)}
                         style={styles.deleteBtn}
                       >

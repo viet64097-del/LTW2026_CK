@@ -83,6 +83,33 @@ exports.getRecipe = async (req, res, next) => {
   }
 };
 
+exports.listOwnRecipes = async (req, res, next) => {
+  try {
+    const recipes = await Recipe.find({ authorId: req.user.id })
+      .populate("categoryId", "name")
+      .sort({ createdAt: -1 });
+
+    res.json({ data: recipes });
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.getOwnRecipe = async (req, res, next) => {
+  try {
+    const recipe = await Recipe.findOne({ _id: req.params.id, authorId: req.user.id })
+      .populate("authorId", "name")
+      .populate("categoryId", "name");
+    if (!recipe) {
+      return res.status(404).json({ message: "Không tìm thấy công thức của bạn" });
+    }
+
+    res.json({ data: recipe });
+  } catch (error) {
+    next(error);
+  }
+};
+
 exports.createRecipe = async (req,res,next) => {
   try {
     const {
@@ -369,6 +396,10 @@ exports.searchByIngredients = async (req, res, next) => {
 
     const recipes = result?.data || [];
     const total = result?.metadata[0]?.total || 0;
+    await Recipe.populate(recipes, [
+      { path: "authorId", select: "name" },
+      { path: "categoryId", select: "name" },
+    ]);
 
     res.json({
       data: recipes,

@@ -1,28 +1,94 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
-import { toggleFavoriteRecipe } from '../../redux/authSlice';
-import { MOCK_RECIPES } from '../../utils/mockData';
+import { favoriteApi } from '../../api/favoriteApi';
+import { recipeApi } from '../../api/recipeApi';
+import { setFavorite } from '../../redux/authSlice';
+import { toRecipe } from '../../utils/recipeData';
+
+const RECIPE_STATUS = {
+  approved: { label: '✓ Đã duyệt', backgroundColor: '#dcfce7', color: '#166534' },
+  pending: { label: '⏳ Chờ duyệt', backgroundColor: '#fef3c7', color: '#92400e' },
+  hidden: { label: 'Đã ẩn', backgroundColor: '#f3f4f6', color: '#374151' }
+};
 
 export default function MyRecipesPage() {
-  const navigate = useNavigate();
+  const { state } = useLocation();
   const dispatch = useDispatch();
-  const { user } = useSelector((state) => state.auth);
+  const { token, user } = useSelector((state) => state.auth);
 
   const [activeTab, setActiveTab] = useState('mine'); 
-  const [recipes, setRecipes] = useState(MOCK_RECIPES);
-  const myRecipes = recipes.filter((r) => r.author?._id === user?._id);
-  const favoriteRecipes = recipes.filter((r) => user?.favorites?.includes(r._id));
+  const [myRecipes, setMyRecipes] = useState([]);
+  const [favoriteRecipes, setFavoriteRecipes] = useState([]);
+  const [loadError, setLoadError] = useState('');
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [actionError, setActionError] = useState('');
+  const [changingRecipeId, setChangingRecipeId] = useState(null);
+  const isMineTab = activeTab === 'mine';
 
-  const handleDeleteRecipe = (recipe) => {
-    if (recipe.author?._id !== user?._id) {
-      alert('Bạn không có quyền xóa công thức của người khác!');
-      return;
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    async function loadRecipes() {
+      setIsLoading(true);
+      setLoadError('');
+      try {
+        const { data } = await (isMineTab ? recipeApi.getMine(signal) : favoriteApi.list(signal));
+        if (signal.aborted) return;
+        const recipes = data.map(toRecipe);
+        if (isMineTab) setMyRecipes(recipes);
+        else setFavoriteRecipes(recipes);
+      } catch (err) {
+        if (!signal.aborted) setLoadError(err.response?.data?.message || 'Chưa thể tải danh sách món ăn.');
+      } finally {
+        if (!signal.aborted) setIsLoading(false);
+      }
     }
 
-    const confirmed = window.confirm(`Bạn có chắc muốn xóa món "${recipe.title}" không?`);
-    if (confirmed) {
-      setRecipes((prev) => prev.filter((item) => item._id !== recipe._id));
+    loadRecipes();
+    return () => controller.abort();
+  }, [isMineTab, loadAttempt, token]);
+
+  const switchTab = (tab) => {
+    if (tab === activeTab) return;
+    setLoadError('');
+    setActionError('');
+    setIsLoading(true);
+    setActiveTab(tab);
+  };
+
+  const handleDeleteRecipe = async (recipe) => {
+    if (changingRecipeId || !window.confirm(`Bạn có chắc muốn xóa món "${recipe.title}" không?`)) return;
+
+    setActionError('');
+    setChangingRecipeId(recipe._id);
+    try {
+      await recipeApi.remove(recipe._id);
+      setMyRecipes((recipes) => recipes.filter((item) => item._id !== recipe._id));
+      setFavoriteRecipes((recipes) => recipes.filter((item) => item._id !== recipe._id));
+      dispatch(setFavorite({ recipeId: recipe._id, favorite: false, token }));
+    } catch (err) {
+      setActionError(err.response?.data?.message || 'Chưa thể xóa công thức.');
+    } finally {
+      setChangingRecipeId(null);
+    }
+  };
+
+  const handleRemoveFavorite = async (recipe) => {
+    if (changingRecipeId) return;
+
+    setActionError('');
+    setChangingRecipeId(recipe._id);
+    try {
+      await favoriteApi.remove(recipe._id);
+      setFavoriteRecipes((recipes) => recipes.filter((item) => item._id !== recipe._id));
+      dispatch(setFavorite({ recipeId: recipe._id, favorite: false, token }));
+    } catch (err) {
+      setActionError(err.response?.data?.message || 'Chưa thể bỏ lưu món ăn.');
+    } finally {
+      setChangingRecipeId(null);
     }
   };
 
@@ -38,10 +104,12 @@ export default function MyRecipesPage() {
         </Link>
       </div>
 
+      {state?.recipeNotice && <p role="status" style={styles.notice}>{state.recipeNotice}</p>}
       <div style={styles.tabBar}>
         <button
           type="button"
-          onClick={() => setActiveTab('mine')}
+          onClick={() => switchTab('mine')}
+          disabled={Boolean(changingRecipeId)}
           style={{
             ...styles.tabBtn,
             borderBottom: activeTab === 'mine' ? '3px solid #ea580c' : '3px solid transparent',
@@ -52,18 +120,30 @@ export default function MyRecipesPage() {
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('favorites')}
+          onClick={() => switchTab('favorites')}
+          disabled={Boolean(changingRecipeId)}
           style={{
             ...styles.tabBtn,
             borderBottom: activeTab === 'favorites' ? '3px solid #ea580c' : '3px solid transparent',
             color: activeTab === 'favorites' ? '#ea580c' : '#6b7280'
           }}
         >
-          ❤️ Món ăn yêu thích ({favoriteRecipes.length})
+          ❤️ Món ăn yêu thích ({isMineTab ? user?.favorites?.length || 0 : favoriteRecipes.length})
         </button>
       </div>
 
-      {activeTab === 'mine' && (
+      {isLoading && <p role="status">Đang tải danh sách món ăn…</p>}
+      {loadError && (
+        <div role="alert" style={styles.errorBox}>
+          <p>{loadError}</p>
+          <button type="button" onClick={() => setLoadAttempt((attempt) => attempt + 1)} style={styles.editBtn}>
+            Thử lại
+          </button>
+        </div>
+      )}
+      {actionError && <p role="alert" style={styles.errorBox}>{actionError}</p>}
+
+      {!isLoading && !loadError && isMineTab && (
         <div>
           {myRecipes.length === 0 ? (
             <div style={styles.emptyBox}>
@@ -74,54 +154,48 @@ export default function MyRecipesPage() {
             </div>
           ) : (
             <div style={styles.grid}>
-              {myRecipes.map((recipe) => (
-                <div key={recipe._id} style={styles.card}>
-                  <img src={recipe.thumbnail} alt={recipe.title} style={styles.cardImg} />
-                  <div style={styles.cardBody}>
-                    <div style={styles.statusRow}>
-                      <span
-                        style={{
-                          ...styles.statusBadge,
-                          backgroundColor: recipe.status === 'approved' ? '#dcfce7' : '#fef3c7',
-                          color: recipe.status === 'approved' ? '#166534' : '#92400e'
-                        }}
-                      >
-                        {recipe.status === 'approved' ? '✓ Đã duyệt' : '⏳ Chờ duyệt'}
-                      </span>
-                      <span style={{ fontSize: '13px', color: '#6b7280' }}>⏱ {recipe.cookTime} phút</span>
-                    </div>
+              {myRecipes.map((recipe) => {
+                const { label, ...badgeStyle } = RECIPE_STATUS[recipe.status] || RECIPE_STATUS.pending;
+                const editPath = `/recipes/edit/${recipe._id}`;
+                const titlePath = recipe.status === 'approved' ? `/recipes/${recipe._id}` : editPath;
+                return (
+                  <div key={recipe._id} style={styles.card}>
+                    <img src={recipe.thumbnail} alt={recipe.title} style={styles.cardImg} />
+                    <div style={styles.cardBody}>
+                      <div style={styles.statusRow}>
+                        <span style={{ ...styles.statusBadge, ...badgeStyle }}>{label}</span>
+                        <span style={{ fontSize: '13px', color: '#6b7280' }}>⏱ {recipe.cookTime} phút</span>
+                      </div>
 
-                    <h3 style={styles.cardTitle}>
-                      <Link to={`/recipes/${recipe._id}`} style={styles.titleLink}>
-                        {recipe.title}
-                      </Link>
-                    </h3>
+                      <h3 style={styles.cardTitle}>
+                        <Link to={titlePath} style={styles.titleLink}>
+                          {recipe.title}
+                        </Link>
+                      </h3>
 
-                    <div style={styles.actionRow}>
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/recipes/edit/${recipe._id}`)}
-                        style={styles.editBtn}
-                      >
-                        ✎ Sửa
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteRecipe(recipe)}
-                        style={styles.deleteBtn}
-                      >
-                        🗑 Xóa
-                      </button>
+                      <div style={styles.actionRow}>
+                        <Link to={editPath} style={styles.editBtn}>
+                          ✎ Sửa
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRecipe(recipe)}
+                          disabled={Boolean(changingRecipeId)}
+                          style={styles.deleteBtn}
+                        >
+                          {changingRecipeId === recipe._id ? 'Đang xóa…' : '🗑 Xóa'}
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
       )}
 
-      {activeTab === 'favorites' && (
+      {!isLoading && !loadError && !isMineTab && (
         <div>
           {favoriteRecipes.length === 0 ? (
             <div style={styles.emptyBox}>
@@ -138,7 +212,7 @@ export default function MyRecipesPage() {
                   <div style={styles.cardBody}>
                     <div style={styles.statusRow}>
                       <span style={{ fontSize: '13px', color: '#ea580c', fontWeight: 600 }}>
-                        {recipe.category?.name}
+                        ⏱ {recipe.cookTime} phút
                       </span>
                       <span style={{ fontSize: '13px', color: '#6b7280' }}>⭐ {recipe.avgRating}</span>
                     </div>
@@ -155,10 +229,11 @@ export default function MyRecipesPage() {
                       </Link>
                       <button
                         type="button"
-                        onClick={() => dispatch(toggleFavoriteRecipe(recipe._id))}
+                        onClick={() => handleRemoveFavorite(recipe)}
+                        disabled={Boolean(changingRecipeId)}
                         style={styles.unfavBtn}
                       >
-                        💔 Bỏ lưu
+                        {changingRecipeId === recipe._id ? 'Đang bỏ lưu…' : '💔 Bỏ lưu'}
                       </button>
                     </div>
                   </div>
@@ -177,6 +252,8 @@ const styles = {
   headerRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '22px' },
   title: { margin: '0 0 6px 0', fontSize: '26px', color: '#111827' },
   subtitle: { margin: 0, color: '#6b7280', fontSize: '14px' },
+  notice: { padding: '10px 14px', borderRadius: '8px', backgroundColor: '#dcfce7', color: '#166534' },
+  errorBox: { padding: '10px 14px', borderRadius: '8px', backgroundColor: '#fef2f2', color: '#dc2626' },
   createBtn: { padding: '10px 18px', backgroundColor: '#ea580c', color: '#ffffff', textDecoration: 'none', borderRadius: '8px', fontWeight: 600, fontSize: '14px', display: 'inline-block' },
   tabBar: { display: 'flex', gap: '20px', borderBottom: '1px solid #e5e7eb', marginBottom: '24px' },
   tabBtn: { background: 'none', border: 'none', padding: '12px 4px', fontSize: '15px', fontWeight: 700, cursor: 'pointer' },
@@ -190,7 +267,7 @@ const styles = {
   cardTitle: { margin: '0 0 14px 0', fontSize: '17px', flex: 1 },
   titleLink: { color: '#111827', textDecoration: 'none' },
   actionRow: { display: 'flex', gap: '10px', marginTop: 'auto' },
-  editBtn: { flex: 1, padding: '8px', backgroundColor: '#fff7ed', color: '#ea580c', border: '1px solid #fdba74', borderRadius: '8px', cursor: 'pointer', fontWeight: 600 },
+  editBtn: { flex: 1, padding: '8px', backgroundColor: '#fff7ed', color: '#ea580c', border: '1px solid #fdba74', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, textAlign: 'center', textDecoration: 'none', fontSize: '13px' },
   deleteBtn: { flex: 1, padding: '8px', backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', borderRadius: '8px', cursor: 'pointer', fontWeight: 600 },
   viewBtn: { flex: 1, padding: '8px', backgroundColor: '#f3f4f6', color: '#111827', textDecoration: 'none', textAlign: 'center', borderRadius: '8px', fontWeight: 600, fontSize: '13px' },
   unfavBtn: { flex: 1, padding: '8px', backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '13px' }

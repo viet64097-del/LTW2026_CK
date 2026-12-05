@@ -3,14 +3,14 @@ const jwt = require("jsonwebtoken");
 const User = require("../../models/User");
 
 function createSession(user) {
-    const { _id, name, email, role } = user;
+    const { _id, name, email, role, favorites = [] } = user;
     const token = jwt.sign(
         { userId: _id, role },
         process.env.JWT_SECRET,
         { expiresIn: process.env.JWT_EXPIRES_IN || "7d" }
     );
 
-    return { token, user: { id: _id, name, email, role } };
+    return { token, user: { id: _id, name, email, role, favorites } };
 }
 
 exports.register = async (req, res, next) => {

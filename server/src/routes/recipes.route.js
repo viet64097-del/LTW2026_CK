@@ -5,6 +5,8 @@ const { requireAuth } = require("../middleware/auth");
 const {
   listRecipes,
   getRecipe,
+  listOwnRecipes,
+  getOwnRecipe,
   createRecipe,
   updateRecipe,
   deleteRecipe,
@@ -24,6 +26,9 @@ router.post("/upload-image", requireAuth, upload.single("image"), uploadRecipeIm
 
 router.get("/", listRecipes);
 router.post("/", requireAuth, createRecipe);
+
+router.get("/mine", requireAuth, listOwnRecipes);
+router.get("/mine/:id", requireAuth, getOwnRecipe);
 
 router.get("/:id/reviews", listReviews);
 router.post("/:id/reviews", requireAuth, createReview);

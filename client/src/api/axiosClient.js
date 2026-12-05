@@ -2,8 +2,12 @@ import axios from 'axios';
 import { logout } from '../redux/authSlice';
 import { store } from '../redux/store';
 
+const { hostname, protocol } = window.location;
+const apiPort = process.env.REACT_APP_API_PORT || '5000';
+const defaultApiURL = protocol === 'https:' ? '/api' : `http://${hostname}:${apiPort}/api`;
+
 const axiosClient = axios.create({
-  baseURL: process.env.REACT_APP_API_URL || 'http://localhost:5000/api',
+  baseURL: process.env.REACT_APP_API_URL || defaultApiURL,
   headers: {
     'Content-Type': 'application/json'
   }

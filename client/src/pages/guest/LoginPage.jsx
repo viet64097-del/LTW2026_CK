@@ -25,7 +25,10 @@ export default function LoginPage() {
       dispatch(loginSuccess(session));
       navigate(state?.from || '/', { replace: true });
     } catch (err) {
-      setError(err.response?.data?.message || 'Chưa thể đăng nhập. Vui lòng thử lại.');
+      const fallback = err.request && !err.response
+        ? 'Không kết nối được với máy chủ. Hãy kiểm tra kết nối và địa chỉ trang web.'
+        : 'Chưa thể đăng nhập. Vui lòng thử lại.';
+      setError(err.response?.data?.message || fallback);
     } finally {
       setIsSubmitting(false);
     }

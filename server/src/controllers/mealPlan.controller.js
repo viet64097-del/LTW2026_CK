@@ -19,25 +19,28 @@ function parseDateOnly(value) {
   return date;
 }
 
+function getWeekFilter(userId, weekStart) {
+  const startDate = parseDateOnly(weekStart);
+  if (!startDate) return null;
+
+  const endDate = new Date(startDate);
+  endDate.setUTCDate(endDate.getUTCDate() + 7);
+  return { userId, date: { $gte: startDate, $lt: endDate } };
+}
+
 exports.listMealPlans = async (req, res, next) => {
   try {
-    const startDate = parseDateOnly(req.query.weekStart);
+    const filter = getWeekFilter(req.user.id, req.query.weekStart);
 
-    if (!startDate) {
+    if (!filter) {
       return res.status(400).json({
         message: "weekStart phải có định dạng YYYY-MM-DD",
       });
     }
 
-    const endDate = new Date(startDate);
-    endDate.setUTCDate(endDate.getUTCDate() + 7);
-
-    const mealPlans = await MealPlan.find({
-      userId: req.user.id,
-      date: { $gte: startDate, $lt: endDate },
-    })
-      .populate("recipeId", "title imageUrl cookingTime ingredient")
-      .sort({ date: 1, mealType: 1 });
+    const mealPlans = await MealPlan.find(filter)
+      .populate("recipeId", "title imageUrl cookingTime servings ingredient status")
+      .sort({ date: 1, mealType: 1, _id: 1 });
 
     res.json({ data: mealPlans });
   } catch (error) {
@@ -91,21 +94,15 @@ exports.addMealPlan = async (req, res, next) => {
 
 exports.getShoppingList = async (req, res, next) => {
   try {
-    const startDate = parseDateOnly(req.query.weekStart);
+    const filter = getWeekFilter(req.user.id, req.query.weekStart);
 
-    if (!startDate) {
+    if (!filter) {
       return res.status(400).json({
         message: "weekStart phải có định dạng YYYY-MM-DD",
       });
     }
 
-    const endDate = new Date(startDate);
-    endDate.setUTCDate(endDate.getUTCDate() + 7);
-
-    const mealPlans = await MealPlan.find({
-      userId: req.user.id,
-      date: { $gte: startDate, $lt: endDate },
-    }).populate("recipeId", "title ingredient");
+    const mealPlans = await MealPlan.find(filter).populate("recipeId", "title ingredient");
 
     const grouped = mealPlans.reduce((allIngredients, mealPlan) => {
       const ingredients = mealPlan.recipeId?.ingredient || [];
@@ -125,6 +122,20 @@ exports.getShoppingList = async (req, res, next) => {
     }, {});
 
     res.json({ data: Object.values(grouped) });
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.clearWeek = async (req, res, next) => {
+  try {
+    const filter = getWeekFilter(req.user.id, req.query.weekStart);
+    if (!filter) {
+      return res.status(400).json({ message: "weekStart phải có định dạng YYYY-MM-DD" });
+    }
+
+    await MealPlan.deleteMany(filter);
+    res.json({ message: "Đã xóa thực đơn tuần" });
   } catch (error) {
     next(error);
   }

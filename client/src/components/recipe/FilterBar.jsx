@@ -1,18 +1,19 @@
 import React from 'react';
-import { CATEGORIES, DIFFICULTIES } from '../../utils/mockData';
+import { DIFFICULTIES } from '../../utils/recipeData';
 
-export default function FilterBar({ filters, onFilterChange, onResetFilters }) {
+export default function FilterBar({ categories, filters, onFilterChange, onResetFilters }) {
   return (
     <div style={styles.filterContainer}>
       <div style={styles.filterGroup}>
-        <label style={styles.label}>Loại món</label>
+        <label htmlFor="filter-category" style={styles.label}>Loại món</label>
         <select
+          id="filter-category"
           value={filters.categoryId}
           onChange={(e) => onFilterChange('categoryId', e.target.value)}
           style={styles.select}
         >
           <option value="">Tất cả loại món</option>
-          {CATEGORIES.map((cat) => (
+          {categories.map((cat) => (
             <option key={cat._id} value={cat._id}>
               {cat.name}
             </option>
@@ -21,8 +22,9 @@ export default function FilterBar({ filters, onFilterChange, onResetFilters }) {
       </div>
 
       <div style={styles.filterGroup}>
-        <label style={styles.label}>Thời gian nấu</label>
+        <label htmlFor="filter-time" style={styles.label}>Thời gian nấu</label>
         <select
+          id="filter-time"
           value={filters.maxCookTime}
           onChange={(e) => onFilterChange('maxCookTime', e.target.value)}
           style={styles.select}
@@ -35,8 +37,9 @@ export default function FilterBar({ filters, onFilterChange, onResetFilters }) {
       </div>
 
       <div style={styles.filterGroup}>
-        <label style={styles.label}>Độ khó</label>
+        <label htmlFor="filter-difficulty" style={styles.label}>Độ khó</label>
         <select
+          id="filter-difficulty"
           value={filters.difficulty}
           onChange={(e) => onFilterChange('difficulty', e.target.value)}
           style={styles.select}

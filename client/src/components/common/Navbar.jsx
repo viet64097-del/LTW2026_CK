@@ -1,12 +1,34 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { NavLink, Link, useNavigate } from 'react-router-dom';
-import { useSelector, useDispatch } from 'react-redux';
-import { logout } from '../../redux/authSlice';
+import { useSelector, useDispatch, useStore } from 'react-redux';
+import { favoriteApi } from '../../api/favoriteApi';
+import { logout, setFavorites } from '../../redux/authSlice';
 
 export default function Navbar() {
-  const { isAuthenticated, user } = useSelector((state) => state.auth);
+  const { isAuthenticated, token, user } = useSelector((state) => state.auth);
   const dispatch = useDispatch();
+  const store = useStore();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!token) return undefined;
+
+    const controller = new AbortController();
+    const savedFavorites = store.getState().auth.user?.favorites;
+
+    favoriteApi.list(controller.signal)
+      .then(({ data }) => {
+        const session = store.getState().auth;
+        if (!controller.signal.aborted && session.token === token && session.user?.favorites === savedFavorites) {
+          dispatch(setFavorites(data.map((recipe) => recipe._id)));
+        }
+      })
+      .catch(() => {
+        // The favorites page reports read failures and can retry independently.
+      });
+
+    return () => controller.abort();
+  }, [dispatch, store, token]);
 
   const handleLogout = () => {
     dispatch(logout());
