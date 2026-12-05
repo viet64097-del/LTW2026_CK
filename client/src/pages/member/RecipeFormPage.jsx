@@ -6,6 +6,8 @@ import { DIFFICULTIES, resolveMediaURL } from '../../utils/recipeData';
 import { validateImageFile } from '../../utils/validateImage';
 
 const DEFAULT_COVER = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800';
+const EMPTY_INGREDIENT = { name: '', quantity: '', unit: 'gram' };
+const EMPTY_STEP = { instruction: '', timerMinutes: 0, imageUrl: '' };
 const STANDARD_UNITS = [
     'gram',
     'kg',
@@ -39,6 +41,7 @@ function RecipeForm({ id }) {
     const navigate = useNavigate();
     const isEditMode = Boolean(id);
     const fileInput = useRef(null);
+    const nextRowId = useRef(2);
 
     const [title, setTitle] = useState('');
     const [description, setDescription] = useState('');
@@ -52,11 +55,11 @@ function RecipeForm({ id }) {
     const [previewURL, setPreviewURL] = useState('');
 
     const [ingredients, setIngredients] = useState([
-        { name: '', quantity: '', unit: 'gram' }
+        { rowId: 0, ...EMPTY_INGREDIENT }
     ]);
 
     const [steps, setSteps] = useState([
-        { instruction: '', timerMinutes: 0, imageUrl: '' }
+        { rowId: 1, ...EMPTY_STEP }
     ]);
 
     const [error, setError] = useState('');
@@ -128,6 +131,7 @@ function RecipeForm({ id }) {
                     setThumbnail(existing.imageUrl || '');
                     if (existing.ingredient?.length) {
                         setIngredients(existing.ingredient.map((item) => ({
+                            rowId: nextRowId.current++,
                             name: item.name,
                             quantity: item.amount,
                             unit: item.unit
@@ -135,6 +139,7 @@ function RecipeForm({ id }) {
                     }
                     if (existing.steps?.length) {
                         setSteps(existing.steps.map((step) => ({
+                            rowId: nextRowId.current++,
                             instruction: step.name,
                             timerMinutes: step.amount,
                             imageUrl: step.imageUrl || ''
@@ -155,32 +160,32 @@ function RecipeForm({ id }) {
     }, [id]);
 
     const handleAddIngredient = () => {
-        setIngredients((prev) => [...prev, { name: '', quantity: '', unit: 'gram' }]);
+        const row = { rowId: nextRowId.current++, ...EMPTY_INGREDIENT };
+        setIngredients((prev) => [...prev, row]);
     };
 
-    const handleRemoveIngredient = (index) => {
-        if (ingredients.length <= 1) return;
-        setIngredients((prev) => prev.filter((_, idx) => idx !== index));
+    const handleRemoveIngredient = (rowId) => {
+        setIngredients((prev) => prev.length > 1 ? prev.filter((item) => item.rowId !== rowId) : prev);
     };
 
-    const handleIngredientChange = (index, field, value) => {
+    const handleIngredientChange = (rowId, field, value) => {
         setIngredients((prev) =>
-            prev.map((item, idx) => (idx === index ? { ...item, [field]: value } : item))
+            prev.map((item) => (item.rowId === rowId ? { ...item, [field]: value } : item))
         );
     };
 
     const handleAddStep = () => {
-        setSteps((prev) => [...prev, { instruction: '', timerMinutes: 0, imageUrl: '' }]);
+        const row = { rowId: nextRowId.current++, ...EMPTY_STEP };
+        setSteps((prev) => [...prev, row]);
     };
 
-    const handleRemoveStep = (index) => {
-        if (steps.length <= 1) return;
-        setSteps((prev) => prev.filter((_, idx) => idx !== index));
+    const handleRemoveStep = (rowId) => {
+        setSteps((prev) => prev.length > 1 ? prev.filter((step) => step.rowId !== rowId) : prev);
     };
 
-    const handleStepChange = (index, field, value) => {
+    const handleStepChange = (rowId, field, value) => {
         setSteps((prev) =>
-            prev.map((step, idx) => (idx === index ? { ...step, [field]: value } : step))
+            prev.map((step) => (step.rowId === rowId ? { ...step, [field]: value } : step))
         );
     };
 
@@ -424,44 +429,55 @@ function RecipeForm({ id }) {
 
                     <div style={styles.dynamicList}>
                         {ingredients.map((ing, index) => (
-                            <div key={index} style={styles.ingRow}>
-                                <input
-                                    type="text"
-                                    placeholder="Tên nguyên liệu (vd: thịt bò)"
-                                    value={ing.name}
-                                    onChange={(e) => handleIngredientChange(index, 'name', e.target.value)}
-                                    style={{ ...styles.input, flex: 2 }}
-                                />
-                                <input
-                                    type="number"
-                                    step="any"
-                                    min="0"
-                                    placeholder="Số lượng"
-                                    value={ing.quantity}
-                                    onChange={(e) => handleIngredientChange(index, 'quantity', e.target.value)}
-                                    style={{ ...styles.input, flex: 1 }}
-                                />
-                                <select
-                                    value={ing.unit}
-                                    onChange={(e) => handleIngredientChange(index, 'unit', e.target.value)}
-                                    style={{ ...styles.input, flex: 1 }}
-                                >
-                                    {!STANDARD_UNITS.includes(ing.unit) && <option value={ing.unit}>{ing.unit}</option>}
-                                    {STANDARD_UNITS.map((u) => (
-                                        <option key={u} value={u}>
-                                            {u}
-                                        </option>
-                                    ))}
-                                </select>
+                            <div key={ing.rowId} style={styles.ingRow}>
+                                <div style={styles.ingNameField}>
+                                    <label htmlFor={`ingredient-name-${ing.rowId}`} style={styles.smallLabel}>Tên nguyên liệu</label>
+                                    <input
+                                        id={`ingredient-name-${ing.rowId}`}
+                                        type="text"
+                                        placeholder="Ví dụ: thịt bò"
+                                        value={ing.name}
+                                        onChange={(e) => handleIngredientChange(ing.rowId, 'name', e.target.value)}
+                                        style={styles.input}
+                                    />
+                                </div>
+                                <div style={styles.ingAmountField}>
+                                    <label htmlFor={`ingredient-amount-${ing.rowId}`} style={styles.smallLabel}>Số lượng</label>
+                                    <input
+                                        id={`ingredient-amount-${ing.rowId}`}
+                                        type="number"
+                                        step="any"
+                                        min="0"
+                                        value={ing.quantity}
+                                        onChange={(e) => handleIngredientChange(ing.rowId, 'quantity', e.target.value)}
+                                        style={styles.input}
+                                    />
+                                </div>
+                                <div style={styles.ingAmountField}>
+                                    <label htmlFor={`ingredient-unit-${ing.rowId}`} style={styles.smallLabel}>Đơn vị</label>
+                                    <select
+                                        id={`ingredient-unit-${ing.rowId}`}
+                                        value={ing.unit}
+                                        onChange={(e) => handleIngredientChange(ing.rowId, 'unit', e.target.value)}
+                                        style={styles.input}
+                                    >
+                                        {!STANDARD_UNITS.includes(ing.unit) && <option value={ing.unit}>{ing.unit}</option>}
+                                        {STANDARD_UNITS.map((unit) => (
+                                            <option key={unit} value={unit}>
+                                                {unit}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
                                 <button
                                     type="button"
-                                    onClick={() => handleRemoveIngredient(index)}
+                                    onClick={() => handleRemoveIngredient(ing.rowId)}
                                     disabled={ingredients.length <= 1}
                                     style={{
                                         ...styles.removeBtn,
                                         opacity: ingredients.length <= 1 ? 0.4 : 1
                                     }}
-                                    title="Xóa dòng này"
+                                    aria-label={`Xóa nguyên liệu ${index + 1}`}
                                 >
                                     ✕
                                 </button>
@@ -480,12 +496,12 @@ function RecipeForm({ id }) {
 
                     <div style={styles.dynamicList}>
                         {steps.map((step, index) => (
-                            <div key={index} style={styles.stepBox}>
+                            <div key={step.rowId} style={styles.stepBox}>
                                 <div style={styles.stepTop}>
                                     <strong style={{ color: '#ea580c' }}>Bước {index + 1}</strong>
                                     <button
                                         type="button"
-                                        onClick={() => handleRemoveStep(index)}
+                                        onClick={() => handleRemoveStep(step.rowId)}
                                         disabled={steps.length <= 1}
                                         style={{
                                             ...styles.removeBtn,
@@ -496,33 +512,39 @@ function RecipeForm({ id }) {
                                     </button>
                                 </div>
 
+                                <label htmlFor={`step-instruction-${step.rowId}`} style={styles.smallLabel}>Cách thực hiện</label>
                                 <textarea
+                                    id={`step-instruction-${step.rowId}`}
                                     rows={3}
                                     placeholder="Mô tả chi tiết cách làm ở bước này..."
                                     value={step.instruction}
-                                    onChange={(e) => handleStepChange(index, 'instruction', e.target.value)}
+                                    onChange={(e) => handleStepChange(step.rowId, 'instruction', e.target.value)}
                                     style={{ ...styles.input, width: '100%', fontFamily: 'inherit', marginBottom: '10px' }}
                                 />
 
                                 <div style={styles.stepMetaRow}>
                                     <div style={{ flex: 1 }}>
-                                        <label style={styles.smallLabel}>Hẹn giờ cho bước này (phút - nhập 0 nếu không cần)</label>
+                                        <label htmlFor={`step-timer-${step.rowId}`} style={styles.smallLabel}>
+                                            Hẹn giờ cho bước này (phút, nhập 0 nếu không cần)
+                                        </label>
                                         <input
+                                            id={`step-timer-${step.rowId}`}
                                             type="number"
                                             min="0"
                                             value={step.timerMinutes}
-                                            onChange={(e) => handleStepChange(index, 'timerMinutes', e.target.value)}
+                                            onChange={(e) => handleStepChange(step.rowId, 'timerMinutes', e.target.value)}
                                             style={styles.input}
                                         />
                                     </div>
                                     <div style={{ flex: 2 }}>
-                                        <label style={styles.smallLabel}>Link ảnh minh họa bước (tùy chọn)</label>
+                                        <label htmlFor={`step-image-${step.rowId}`} style={styles.smallLabel}>Link ảnh minh họa bước (tùy chọn)</label>
                                         <input
+                                            id={`step-image-${step.rowId}`}
                                             type="text"
                                             inputMode="url"
                                             placeholder="https://..."
                                             value={step.imageUrl}
-                                            onChange={(e) => handleStepChange(index, 'imageUrl', e.target.value)}
+                                            onChange={(e) => handleStepChange(step.rowId, 'imageUrl', e.target.value)}
                                             style={styles.input}
                                         />
                                     </div>
@@ -558,7 +580,9 @@ const styles = {
     input: { padding: '10px 12px', borderRadius: '8px', border: '1px solid #d1d5db', fontSize: '14px', boxSizing: 'border-box', width: '100%' },
     grid4: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '14px' },
     dynamicList: { display: 'flex', flexDirection: 'column', gap: '12px' },
-    ingRow: { display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' },
+    ingRow: { display: 'flex', gap: '10px', alignItems: 'flex-end', flexWrap: 'wrap' },
+    ingNameField: { flex: '2 1 160px', minWidth: 0 },
+    ingAmountField: { flex: '1 1 100px', minWidth: 0 },
     addRowBtn: { padding: '7px 14px', backgroundColor: '#fff7ed', color: '#ea580c', border: '1px solid #fdba74', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '13px' },
     removeBtn: { padding: '8px 12px', backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '13px' },
     stepBox: { padding: '16px', backgroundColor: '#f9fafb', borderRadius: '10px', border: '1px solid #e5e7eb' },

@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch } from 'react-redux';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { favoriteApi } from '../api/favoriteApi';
+import { useAuth } from '../context/AuthContext';
 import { setFavorite } from '../redux/authSlice';
 
 export function useFavoriteRecipe(recipeId) {
-  const { token, user } = useSelector((state) => state.auth);
+  const { token, user } = useAuth();
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const { pathname, search, hash } = useLocation();

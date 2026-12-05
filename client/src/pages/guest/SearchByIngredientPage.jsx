@@ -3,6 +3,7 @@ import { recipeApi } from '../../api/recipeApi';
 import IngredientTagInput from '../../components/recipe/IngredientTagInput';
 import RecipeCard from '../../components/recipe/RecipeCard';
 import RecipePagination from '../../components/recipe/RecipePagination';
+import { useDebounce } from '../../hooks/useDebounce';
 import { toRecipe } from '../../utils/recipeData';
 
 const normalizeIngredient = (name) => name.trim().toLowerCase().normalize('NFC');
@@ -14,6 +15,8 @@ export default function SearchByIngredientPage() {
   const [result, setResult] = useState(EMPTY_RESULT);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const query = selectedIngredients.join(',');
+  const debouncedQuery = useDebounce(query, 300);
 
   const handleAddIngredient = (ingredientName) => {
     const names = ingredientName.split(',').map(normalizeIngredient).filter(Boolean);
@@ -32,13 +35,13 @@ export default function SearchByIngredientPage() {
   };
 
   useEffect(() => {
-    if (selectedIngredients.length === 0) return undefined;
+    if (!query || query !== debouncedQuery) return undefined;
 
     const controller = new AbortController();
     setLoading(true);
     setError('');
 
-    recipeApi.searchByIngredients(selectedIngredients, { page }, controller.signal)
+    recipeApi.searchByIngredients(debouncedQuery, { page }, controller.signal)
       .then(({ data, pagination }) => {
         if (controller.signal.aborted) return;
         const recipes = data.map((record) => {
@@ -64,7 +67,7 @@ export default function SearchByIngredientPage() {
       });
 
     return () => controller.abort();
-  }, [page, selectedIngredients]);
+  }, [page, query, debouncedQuery]);
 
   return (
     <div style={styles.container}>
@@ -88,7 +91,7 @@ export default function SearchByIngredientPage() {
             Hãy thêm ít nhất 1 nguyên liệu ở khung bên trên để bắt đầu tìm món ăn phù hợp.
           </p>
         </div>
-      ) : loading ? (
+      ) : loading || query !== debouncedQuery ? (
         <p role="status">Đang tìm công thức…</p>
       ) : error ? (
         <p role="alert">{error}</p>
@@ -152,7 +155,7 @@ const styles = {
     marginBottom: '16px'
   },
   sortNote: { fontSize: '13px', color: '#ea580c', fontWeight: 600, background: '#fff7ed', padding: '6px 12px', borderRadius: '6px' },
-  grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: '22px' },
+  grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 290px), 1fr))', gap: '22px' },
   cardColumn: { display: 'flex', flexDirection: 'column', gap: '8px' },
   ingDetailBox: {
     padding: '10px 14px',

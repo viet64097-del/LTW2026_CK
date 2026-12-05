@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 
 const QUICK_SUGGESTIONS = ['thịt ba chỉ', 'cà chua', 'trứng cút', 'hành tím', 'cá lóc', 'giá đỗ', 'trứng gà'];
 
@@ -9,6 +9,7 @@ export default function IngredientTagInput({
   onClearAll
 }) {
   const [inputValue, setInputValue] = useState('');
+  const inputId = useId();
 
   const handleAdd = (e) => {
     e.preventDefault();
@@ -21,9 +22,11 @@ export default function IngredientTagInput({
   return (
     <div style={styles.box}>
       <form onSubmit={handleAdd} style={styles.formRow}>
+        <label htmlFor={inputId} style={styles.label}>Nguyên liệu đang có</label>
         <input
+          id={inputId}
           type="text"
-          placeholder="Nhập nguyên liệu bạn đang có (ví dụ: thịt ba chỉ, cà chua, trứng cút...) rồi nhấn Enter"
+          placeholder="Ví dụ như thịt ba chỉ, cà chua, trứng cút"
           value={inputValue}
           onChange={(e) => setInputValue(e.target.value)}
           style={styles.input}
@@ -92,8 +95,10 @@ const styles = {
     marginBottom: '24px'
   },
   formRow: { display: 'flex', gap: '12px', flexWrap: 'wrap' },
+  label: { flexBasis: '100%', fontWeight: 600, fontSize: '14px' },
   input: {
     flex: '1 1 280px',
+    minWidth: 0,
     padding: '11px 14px',
     borderRadius: '8px',
     border: '1px solid #d1d5db',

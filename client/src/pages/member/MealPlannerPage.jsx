@@ -1,77 +1,66 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
-import { mealPlanApi } from '../../api/mealPlanApi';
 import SelectRecipeModal from '../../components/mealPlan/SelectRecipeModal';
 import GroceryListPanel from '../../components/mealPlan/GroceryListPanel';
+import { clearSaveError, loadWeekPlan, saveWeekPlan, selectWeekPlan } from '../../redux/mealPlanSlice';
 import { getGroceryList, getWeekDays, MEAL_TYPES } from '../../utils/mealPlan';
-import { toRecipe } from '../../utils/recipeData';
+
+const EMPTY_ENTRIES = [];
 
 export default function MealPlannerPage() {
   const [days] = useState(getWeekDays);
-  const [entries, setEntries] = useState([]);
-  const [activeSlot, setActiveSlot] = useState(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
-  const [error, setError] = useState('');
+  const { user, token } = useSelector((state) => state.auth);
+  const accountId = user?._id;
   const weekStart = days[0].date;
+
+  if (!accountId) return null;
+  return (
+    <MealPlanWeek
+      key={`${accountId}:${weekStart}`}
+      days={days}
+      accountId={accountId}
+      token={token}
+      weekStart={weekStart}
+    />
+  );
+}
+
+function MealPlanWeek({ days, accountId, token, weekStart }) {
+  const dispatch = useDispatch();
+  const plan = useSelector((state) => selectWeekPlan(state, accountId, weekStart));
+  const [activeSlot, setActiveSlot] = useState(null);
+  const entries = plan?.entries ?? EMPTY_ENTRIES;
+  const isLoading = !plan || Boolean(plan.loadRequestId);
+  const isSaving = Boolean(plan?.saveRequestId);
+  const error = plan?.saveError || plan?.loadError;
+  const groceryList = useMemo(() => getGroceryList(entries), [entries]);
   const totalScheduled = new Set(entries.map(({ date, mealType }) => `${date.slice(0, 10)}-${mealType}`)).size;
 
   useEffect(() => {
-    const controller = new AbortController();
-    mealPlanApi.list(weekStart, controller.signal)
-      .then(({ data }) => {
-        if (controller.signal.aborted) return;
-        setEntries(data.map(({ recipeId, ...entry }) => ({
-          ...entry,
-          recipe: recipeId ? toRecipe(recipeId) : null
-        })));
-      })
-      .catch((err) => {
-        if (!controller.signal.aborted) {
-          setError(err.response?.data?.message || 'Chưa thể tải thực đơn tuần.');
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setIsLoading(false);
-      });
+    if (isSaving) return undefined;
 
-    return () => controller.abort();
-  }, [weekStart]);
+    const request = dispatch(loadWeekPlan({ accountId, weekStart }));
+    return () => request.abort();
+  }, [accountId, dispatch, isSaving, token, weekStart]);
 
-  const applyChange = async (save) => {
-    if (isLoading || isSaving) return;
-    setError('');
-    setIsSaving(true);
-    try {
-      await save();
-    } catch (err) {
-      setError(err.response?.data?.message || 'Chưa thể lưu thay đổi thực đơn.');
-    } finally {
-      setIsSaving(false);
-    }
-  };
+  const updatePlan = (change) => dispatch(saveWeekPlan({ accountId, weekStart, change }));
 
-  const handleSelectRecipe = (recipe) => applyChange(async () => {
-    const { data } = await mealPlanApi.add({
+  const handleSelectRecipe = async (recipe) => {
+    const result = await updatePlan({
+      type: 'add',
       date: activeSlot.date,
       mealType: activeSlot.mealType,
-      recipeId: recipe._id
+      recipe
     });
-    setEntries((previous) => [...previous, { ...data, recipe }]);
-    setActiveSlot(null);
-  });
+    if (saveWeekPlan.fulfilled.match(result)) setActiveSlot(null);
+  };
 
-  const handleRemove = (id) => applyChange(async () => {
-    await mealPlanApi.remove(id);
-    setEntries((previous) => previous.filter((entry) => entry._id !== id));
-  });
+  const handleRemove = (id) => updatePlan({ type: 'remove', id });
 
   const handleClearAll = () => {
     if (!window.confirm('Bạn có chắc muốn xóa toàn bộ thực đơn tuần này?')) return;
-    applyChange(async () => {
-      await mealPlanApi.clearWeek(weekStart);
-      setEntries([]);
-    });
+    updatePlan({ type: 'clear' });
   };
   const handleExportPDF = () => {
     window.print();
@@ -117,7 +106,7 @@ export default function MealPlannerPage() {
           <button
             type="button"
             onClick={handleClearAll}
-            disabled={totalScheduled === 0 || isSaving}
+            disabled={totalScheduled === 0 || isSaving || isLoading}
             style={{
               ...styles.clearBtn,
               opacity: totalScheduled === 0 ? 0.5 : 1
@@ -170,8 +159,9 @@ export default function MealPlannerPage() {
                             type="button"
                             className="no-print"
                             onClick={() => handleRemove(_id)}
-                            disabled={isSaving}
+                            disabled={isSaving || isLoading}
                             style={styles.removeBtn}
+                            aria-label="Bỏ món này"
                             title="Bỏ món này"
                           >
                             ✕
@@ -182,7 +172,7 @@ export default function MealPlannerPage() {
                         type="button"
                         className="no-print"
                         onClick={() => {
-                          setError('');
+                          dispatch(clearSaveError());
                           setActiveSlot({ date: day.date, dayLabel: day.label, mealType: meal.key, mealLabel: meal.label });
                         }}
                         disabled={isLoading || isSaving}
@@ -198,7 +188,7 @@ export default function MealPlannerPage() {
           </tbody>
         </table>
       </div>
-      <GroceryListPanel groceryList={getGroceryList(entries)} />
+      <GroceryListPanel groceryList={groceryList} />
       {activeSlot && (
         <SelectRecipeModal
           dayLabel={activeSlot.dayLabel}
@@ -206,12 +196,12 @@ export default function MealPlannerPage() {
           selectedIds={entries.filter(({ date, mealType }) =>
             date.slice(0, 10) === activeSlot.date && mealType === activeSlot.mealType
           ).map(({ recipe }) => recipe?._id)}
-          isSaving={isSaving}
-          saveError={error}
+          isSaving={isSaving || isLoading}
+          saveError={plan?.saveError}
           onSelect={handleSelectRecipe}
           onClose={() => {
             if (isSaving) return;
-            setError('');
+            dispatch(clearSaveError());
             setActiveSlot(null);
           }}
         />

@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
-import { useSelector } from 'react-redux';
+import React, { useEffect, useId, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { recipeApi } from '../../api/recipeApi';
+import { useAuth } from '../../context/AuthContext';
 
 export default function ReviewSection({ recipeId, onRatingChange }) {
-  const { isAuthenticated, user } = useSelector((state) => state.auth);
+  const { isAuthenticated, user } = useAuth();
+  const commentId = useId();
   const { pathname, search, hash } = useLocation();
   const [reviews, setReviews] = useState([]);
   const [rating, setRating] = useState(5);
@@ -101,10 +102,11 @@ export default function ReviewSection({ recipeId, onRatingChange }) {
             <span style={{ fontSize: '14px', color: '#4b5563' }}>({rating} sao)</span>
           </div>
 
+          <label htmlFor={commentId}>Nội dung nhận xét</label>
           <textarea
+            id={commentId}
             rows={3}
             placeholder="Chia sẻ cảm nhận của bạn sau khi nấu thử món này..."
-            aria-label="Nội dung nhận xét"
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             disabled={isSubmitting}

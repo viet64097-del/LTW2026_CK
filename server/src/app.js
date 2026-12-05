@@ -22,6 +22,10 @@ app.use("/api/categories", require("./routes/categories.routes"));
 
 app.use("/api/favorites", require("./routes/favorites.routes"));
 
+app.use("/api", (req, res) => {
+    res.status(404).json({ message: "Không tìm thấy API" });
+});
+
 app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
 
 app.use(require("./middleware/errorHandler"));
