@@ -1,11 +1,9 @@
 import { configureStore } from '@reduxjs/toolkit';
 import authReducer from './authSlice';
-import mealPlanReducer from './mealPlanSlice';
 
 export const store = configureStore({
   reducer: {
-    auth: authReducer,
-    mealPlan: mealPlanReducer
+    auth: authReducer
   }
 });
 
@@ -16,11 +14,8 @@ store.subscribe(() => {
     if (state.auth !== previous.auth) {
       localStorage.setItem('auth', JSON.stringify(state.auth));
     }
-    if (state.mealPlan.plan !== previous.mealPlan.plan) {
-      localStorage.setItem('mealPlan', JSON.stringify(state.mealPlan.plan));
-    }
   } catch {
-    // Keep the current session and plan usable when browser storage is unavailable.
+    // Keep the current session usable when browser storage is unavailable.
   }
   previous = state;
 });

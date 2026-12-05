@@ -1,9 +1,6 @@
 import React, { useState } from 'react';
-import { useSelector } from 'react-redux';
-import { selectGroceryList } from '../../redux/mealPlanSlice';
 
-export default function GroceryListPanel() {
-    const groceryList = useSelector(selectGroceryList);
+export default function GroceryListPanel({ groceryList }) {
     const [checkedKeys, setCheckedKeys] = useState({});
 
     const toggleItem = (key) => {

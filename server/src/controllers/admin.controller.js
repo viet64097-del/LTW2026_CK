@@ -2,14 +2,45 @@ const Recipe = require("../../models/Recipe");
 const Review = require("../../models/Review");
 const { refreshRecipeRatingStats } = require("../services/recipeRatingStats");
 
+function populateRecipeForReview(query) {
+  return query
+    .populate("authorId", "name email")
+    .populate("categoryId", "name");
+}
+
 exports.listPendingRecipes = async (req, res, next) => {
   try {
-    const recipes = await Recipe.find({ status: "pending" })
-      .populate("authorId", "name email")
-      .populate("categoryId", "name")
-      .sort({ createdAt: 1 });
+    const recipes = await populateRecipeForReview(Recipe.find({ status: "pending" }))
+      .sort({ createdAt: 1, _id: 1 });
 
     res.json({ data: recipes });
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.listRecipes = async (req, res, next) => {
+  try {
+    const { status } = req.query;
+    if (status !== undefined && !["pending", "approved", "hidden"].includes(status)) {
+      return res.status(400).json({ message: "Trạng thái công thức không hợp lệ" });
+    }
+
+    const recipes = await populateRecipeForReview(Recipe.find(status ? { status } : {}))
+      .sort({ createdAt: 1, _id: 1 });
+    res.json({ data: recipes });
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.getRecipe = async (req, res, next) => {
+  try {
+    const recipe = await populateRecipeForReview(Recipe.findById(req.params.id));
+    if (!recipe) {
+      return res.status(404).json({ message: "Không tìm thấy công thức" });
+    }
+    res.json({ data: recipe });
   } catch (error) {
     next(error);
   }
@@ -88,7 +119,7 @@ exports.getTopRatedRecipes = async (req, res, next) => {
       50
     );
 
-    const recipes = await Review.aggregate([
+    const rankings = Review.aggregate([
       { $match: { isHidden: { $ne: true } } },
       {
         $group: {
@@ -107,21 +138,43 @@ exports.getTopRatedRecipes = async (req, res, next) => {
       },
       { $unwind: "$recipe" },
       { $match: { "recipe.status": "approved" } },
-      { $sort: { averageRating: -1, reviewCount: -1 } },
+      { $sort: { averageRating: -1, reviewCount: -1, _id: 1 } },
       { $limit: limit },
+      {
+        $lookup: {
+          from: "categories",
+          localField: "recipe.categoryId",
+          foreignField: "_id",
+          as: "category",
+        },
+      },
+      {
+        $lookup: {
+          from: "users",
+          localField: "recipe.authorId",
+          foreignField: "_id",
+          as: "author",
+        },
+      },
       {
         $project: {
           _id: 0,
           recipeId: "$_id",
           title: "$recipe.title",
           imageUrl: "$recipe.imageUrl",
+          categoryName: { $arrayElemAt: ["$category.name", 0] },
+          authorName: { $arrayElemAt: ["$author.name", 0] },
           averageRating: { $round: ["$averageRating", 1] },
           reviewCount: 1,
         },
       },
     ]);
 
-    res.json({ data: recipes });
+    const [recipes, approvedCount] = await Promise.all([
+      rankings,
+      Recipe.countDocuments({ status: "approved" }),
+    ]);
+    res.json({ data: recipes, approvedCount });
   } catch (error) {
     next(error);
   }

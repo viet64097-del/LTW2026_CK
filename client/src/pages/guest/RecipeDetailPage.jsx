@@ -1,34 +1,53 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { useSelector, useDispatch } from 'react-redux';
-import { toggleFavoriteRecipe } from '../../redux/authSlice';
-import { MOCK_RECIPES } from '../../utils/mockData';
+import { useSelector } from 'react-redux';
+import { adminApi } from '../../api/adminApi';
+import { recipeApi } from '../../api/recipeApi';
 import CookingModeModal from '../../components/recipe/CookingModeModal';
 import ReviewSection from '../../components/recipe/ReviewSection';
+import { useFavoriteRecipe } from '../../hooks/useFavoriteRecipe';
+import { toRecipe } from '../../utils/recipeData';
 
 export default function RecipeDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const dispatch = useDispatch();
-  const { isAuthenticated, user } = useSelector((state) => state.auth);
-
-  const recipe = MOCK_RECIPES.find((item) => item._id === id);
-
-  const [currentServings, setCurrentServings] = useState(recipe ? recipe.servings : 2);
-  const [checkedIngredients, setCheckedIngredients] = useState([]);
-  const [showCookingMode, setShowCookingMode] = useState(false);  
+  const { token, user } = useSelector((state) => state.auth);
+  const role = user?.role;
+  const [result, setResult] = useState(null);
 
   useEffect(() => {
-    if (recipe) {
-      setCurrentServings(recipe.servings);
-      setCheckedIngredients([]);
-    }
-  }, [recipe]);
+    const controller = new AbortController();
+    const { signal } = controller;
 
-  if (!recipe) {
+    recipeApi.getById(id, signal)
+      .catch((error) => {
+        if (signal.aborted || error.response?.status !== 404 || !token) throw error;
+        return role === 'admin'
+          ? adminApi.getRecipe(id, signal)
+          : recipeApi.getMineById(id, signal);
+      })
+      .then(({ data }) => {
+        if (!signal.aborted) setResult({ id, token, recipe: toRecipe(data) });
+      })
+      .catch((error) => {
+        if (!signal.aborted) setResult({ id, token, status: error.response?.status });
+      });
+
+    return () => controller.abort();
+  }, [id, role, token]);
+
+  if (!result || result.id !== id || result.token !== token) {
+    return <p role="status" style={styles.notFoundBox}>Đang tải công thức…</p>;
+  }
+
+  if (!result.recipe) {
     return (
       <div style={styles.notFoundBox}>
-        <h2>Không tìm thấy công thức nấu ăn này!</h2>
+        {result.status === 404 || result.status === 400 ? (
+          <h2>Không tìm thấy công thức nấu ăn này!</h2>
+        ) : (
+          <p role="alert">Chưa tải được công thức. Vui lòng thử lại.</p>
+        )}
         <button onClick={() => navigate('/')} style={styles.backHomeBtn}>
           Về trang chủ
         </button>
@@ -36,17 +55,17 @@ export default function RecipeDetailPage() {
     );
   }
 
-  const isFavorite = user?.favorites?.includes(recipe._id);
-  const isOwner = user?._id === recipe.author?._id;
+  return <RecipeDetails key={id} recipe={result.recipe} isOwner={user?._id === result.recipe.author?._id} />;
+}
 
-  const handleToggleFavorite = () => {
-    if (!isAuthenticated) {
-      alert('Vui lòng đăng nhập để lưu công thức yêu thích!');
-      navigate('/login');
-      return;
-    }
-    dispatch(toggleFavoriteRecipe(recipe._id));
-  };
+function RecipeDetails({ recipe, isOwner }) {
+  const navigate = useNavigate();
+  const { isFavorite, savingFavorite, favoriteError, toggleFavorite } = useFavoriteRecipe(recipe._id);
+  const [currentServings, setCurrentServings] = useState(recipe.servings);
+  const [checkedIngredients, setCheckedIngredients] = useState([]);
+  const [showCookingMode, setShowCookingMode] = useState(false);
+  const [ratingStats, setRatingStats] = useState(null);
+  const isPublished = recipe.status === 'approved';
 
   const handleChangeServings = (delta) => {
     setCurrentServings((prev) => {
@@ -95,6 +114,10 @@ export default function RecipeDetailPage() {
           <p style={styles.authorText}>
             Đăng bởi: <strong>{recipe.author?.name}</strong>
           </p>
+          {recipe.description && <p>{recipe.description}</p>}
+          {!isPublished && (
+            <p role="status">{recipe.status === 'hidden' ? 'Công thức đang bị ẩn.' : 'Công thức đang chờ duyệt.'}</p>
+          )}
 
           <div style={styles.statsGrid}>
             <div style={styles.statCard}>
@@ -104,7 +127,7 @@ export default function RecipeDetailPage() {
             <div style={styles.statCard}>
               <span style={styles.statLabel}>Đánh giá</span>
               <strong style={styles.statValue}>
-                ⭐ {recipe.avgRating} ({recipe.ratingCount})
+                ⭐ {ratingStats?.averageRating ?? recipe.avgRating} ({ratingStats?.reviewCount ?? recipe.ratingCount})
               </strong>
             </div>
             <div style={styles.statCard}>
@@ -130,19 +153,24 @@ export default function RecipeDetailPage() {
             >
               🔥 Bắt đầu nấu (Có hẹn giờ)
             </button>
-            <button
-              type="button"
-              onClick={handleToggleFavorite}
-              style={{
-                ...styles.favButton,
-                backgroundColor: isFavorite ? '#fef2f2' : '#ffffff',
-                borderColor: isFavorite ? '#f87171' : '#d1d5db',
-                color: isFavorite ? '#dc2626' : '#374151'
-              }}
-            >
-              {isFavorite ? '❤️ Đã lưu vào Yêu thích' : '🤍 Lưu món yêu thích'}
-            </button>
+            {isPublished && (
+              <button
+                type="button"
+                onClick={toggleFavorite}
+                disabled={savingFavorite}
+                aria-pressed={isFavorite}
+                style={{
+                  ...styles.favButton,
+                  backgroundColor: isFavorite ? '#fef2f2' : '#ffffff',
+                  borderColor: isFavorite ? '#f87171' : '#d1d5db',
+                  color: isFavorite ? '#dc2626' : '#374151'
+                }}
+              >
+                {isFavorite ? '❤️ Đã lưu vào Yêu thích' : '🤍 Lưu món yêu thích'}
+              </button>
+            )}
           </div>
+          {favoriteError && <p role="alert">{favoriteError}</p>}
         </div>
       </div>
 
@@ -250,7 +278,7 @@ export default function RecipeDetailPage() {
           </div>
         </div>
       </div>
-      <ReviewSection key={recipe._id} recipeId={recipe._id} />
+      {isPublished && <ReviewSection recipeId={recipe._id} onRatingChange={setRatingStats} />}
       {showCookingMode && (
         <CookingModeModal
           recipe={recipe}

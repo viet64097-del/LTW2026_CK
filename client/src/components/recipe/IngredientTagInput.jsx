@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 
-const QUICK_SUGGESTIONS = ['thịt bò', 'cà chua', 'trứng gà', 'hành tây', 'khoai tây', 'tỏi', 'mì ý'];
+const QUICK_SUGGESTIONS = ['thịt ba chỉ', 'cà chua', 'trứng cút', 'hành tím', 'cá lóc', 'giá đỗ', 'trứng gà'];
 
 export default function IngredientTagInput({
   selectedIngredients,
@@ -23,7 +23,7 @@ export default function IngredientTagInput({
       <form onSubmit={handleAdd} style={styles.formRow}>
         <input
           type="text"
-          placeholder="Nhập nguyên liệu bạn đang có (ví dụ: thịt bò, cà chua, trứng gà...) rồi nhấn Enter"
+          placeholder="Nhập nguyên liệu bạn đang có (ví dụ: thịt ba chỉ, cà chua, trứng cút...) rồi nhấn Enter"
           value={inputValue}
           onChange={(e) => setInputValue(e.target.value)}
           style={styles.input}

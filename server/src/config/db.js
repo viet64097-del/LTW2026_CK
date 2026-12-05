@@ -37,7 +37,7 @@ async function connectDB() {
             throw new Error("Vui lòng cấu hình kết nối MongoDB trong server/.env");
         }
 
-        console.log("Đã kết nối MongoDB");
+        console.log(`Đã kết nối MongoDB (${mongoose.connection.name})`);
     } catch (error) {
         console.error("Kết nối MongoDB thất bại: ", error.message);
         process.exit(1);

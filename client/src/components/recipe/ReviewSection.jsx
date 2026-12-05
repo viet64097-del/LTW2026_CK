@@ -1,76 +1,78 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { recipeApi } from '../../api/recipeApi';
 
-const INITIAL_REVIEWS = [
-  {
-    _id: 'rev1',
-    userId: 'u_demo_1',
-    userName: 'Minh Anh',
-    rating: 5,
-    comment: 'Công thức chuẩn vị, mình làm theo đúng định lượng cả nhà khen ngon!',
-    createdAt: '16/11/2026'
-  },
-  {
-    _id: 'rev2',
-    userId: 'u_demo_2',
-    userName: 'Hoàng Nam',
-    rating: 4,
-    comment: 'Dễ làm, có điều mình giảm bớt chút đường cho hợp khẩu vị.',
-    createdAt: '17/11/2026'
-  }
-];
-
-export default function ReviewSection({ recipeId }) {
+export default function ReviewSection({ recipeId, onRatingChange }) {
   const { isAuthenticated, user } = useSelector((state) => state.auth);
-  const [reviews, setReviews] = useState(INITIAL_REVIEWS);
+  const { pathname, search, hash } = useLocation();
+  const [reviews, setReviews] = useState([]);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const hasReviewed = isAuthenticated && reviews.some((r) => r.userId === user?._id);
+  useEffect(() => {
+    const controller = new AbortController();
+    recipeApi.getReviews(recipeId, controller.signal)
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setReviews(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLoadError('Chưa tải được đánh giá.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [recipeId]);
+
+  const hasReviewed = isAuthenticated && reviews.some((review) => review.userId?._id === user?._id);
 
   const avgRating =
     reviews.length > 0
       ? (reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length).toFixed(1)
       : '0.0';
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (hasReviewed) {
-      setError('Bạn đã đánh giá công thức này rồi!');
-      return;
-    }
+    if (isSubmitting || hasReviewed) return;
     if (!comment.trim()) {
       setError('Vui lòng nhập nội dung nhận xét của bạn.');
       return;
     }
 
-    const newReview = {
-      _id: `rev_${Date.now()}`,
-      recipeId,
-      userId: user._id,
-      userName: user.name,
-      rating,
-      comment: comment.trim(),
-      createdAt: new Date().toLocaleDateString('vi-VN')
-    };
-
-    setReviews((prev) => [newReview, ...prev]);
-    setComment('');
     setError('');
+    setIsSubmitting(true);
+    try {
+      const { data, averageRating, reviewCount } = await recipeApi.addReview(recipeId, { rating, comment: comment.trim() });
+      setReviews((prev) => [{ ...data, userId: { _id: user._id, name: user.name } }, ...prev]);
+      setComment('');
+      onRatingChange({ averageRating, reviewCount });
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || 'Chưa gửi được đánh giá. Vui lòng thử lại.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
     <div style={styles.container}>
       <div style={styles.headerRow}>
-        <h2 style={{ margin: 0, fontSize: '20px' }}>⭐ Đánh giá & Bình luận ({reviews.length})</h2>
-        <span style={styles.avgBadge}>Điểm trung bình: {avgRating} / 5 ⭐</span>
+        <h2 style={{ margin: 0, fontSize: '20px' }}>⭐ Đánh giá & Bình luận{!loading && !loadError && ` (${reviews.length})`}</h2>
+        {!loading && !loadError && <span style={styles.avgBadge}>Điểm trung bình: {avgRating} / 5 ⭐</span>}
       </div>
 
-      {!isAuthenticated ? (
+      {loading ? (
+        <p role="status">Đang tải đánh giá…</p>
+      ) : loadError ? (
+        <p role="alert">{loadError}</p>
+      ) : !isAuthenticated ? (
         <div style={styles.noticeBox}>
-          Vui lòng <Link to="/login" style={{ color: '#ea580c', fontWeight: 600 }}>đăng nhập</Link> để gửi đánh giá cho công thức này.
+          Vui lòng <Link to="/login" state={{ from: { pathname, search, hash } }} style={{ color: '#ea580c', fontWeight: 600 }}>đăng nhập</Link> để gửi đánh giá cho công thức này.
         </div>
       ) : hasReviewed ? (
         <div style={styles.reviewedNotice}>
@@ -85,6 +87,9 @@ export default function ReviewSection({ recipeId }) {
                 key={star}
                 type="button"
                 onClick={() => setRating(star)}
+                disabled={isSubmitting}
+                aria-label={`${star} sao`}
+                aria-pressed={star === rating}
                 style={{
                   ...styles.starBtn,
                   color: star <= rating ? '#f59e0b' : '#d1d5db'
@@ -99,15 +104,17 @@ export default function ReviewSection({ recipeId }) {
           <textarea
             rows={3}
             placeholder="Chia sẻ cảm nhận của bạn sau khi nấu thử món này..."
+            aria-label="Nội dung nhận xét"
             value={comment}
             onChange={(e) => setComment(e.target.value)}
+            disabled={isSubmitting}
             style={styles.textarea}
           />
 
-          {error && <p style={{ color: '#dc2626', fontSize: '13px', margin: '0 0 10px 0' }}>{error}</p>}
+          {error && <p role="alert" style={{ color: '#dc2626', fontSize: '13px', margin: '0 0 10px 0' }}>{error}</p>}
 
-          <button type="submit" style={styles.submitBtn}>
-            Gửi đánh giá
+          <button type="submit" disabled={isSubmitting} style={styles.submitBtn}>
+            {isSubmitting ? 'Đang gửi…' : 'Gửi đánh giá'}
           </button>
         </form>
       )}
@@ -116,14 +123,14 @@ export default function ReviewSection({ recipeId }) {
         {reviews.map((rev) => (
           <div key={rev._id} style={styles.reviewItem}>
             <div style={styles.reviewTop}>
-              <strong>{rev.userName}</strong>
+              <strong>{rev.userId?.name || 'Thành viên'}</strong>
               <span style={{ color: '#f59e0b', fontSize: '14px' }}>
                 {'★'.repeat(rev.rating)}
                 {'☆'.repeat(5 - rev.rating)}
               </span>
             </div>
             <p style={styles.commentText}>{rev.comment}</p>
-            <span style={styles.dateText}>{rev.createdAt}</span>
+            <span style={styles.dateText}>{new Date(rev.createdAt).toLocaleDateString('vi-VN')}</span>
           </div>
         ))}
       </div>

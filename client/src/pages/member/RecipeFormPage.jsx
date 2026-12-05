@@ -1,8 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { CATEGORIES, DIFFICULTIES, MOCK_RECIPES } from '../../utils/mockData';
+import { adminApi } from '../../api/adminApi';
+import { recipeApi } from '../../api/recipeApi';
+import { DIFFICULTIES, resolveMediaURL } from '../../utils/recipeData';
 import { validateImageFile } from '../../utils/validateImage';
 
+const DEFAULT_COVER = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800';
 const STANDARD_UNITS = [
     'gram',
     'kg',
@@ -17,17 +20,36 @@ const STANDARD_UNITS = [
     'miếng'
 ];
 
+function isValidImageURL(value) {
+    if (!value || value.startsWith('/uploads/')) return true;
+    try {
+        const { protocol } = new URL(value);
+        return protocol === 'http:' || protocol === 'https:';
+    } catch {
+        return false;
+    }
+}
+
 export default function RecipeFormPage() {
     const { id } = useParams();
+    return <RecipeForm key={id || 'new'} id={id} />;
+}
+
+function RecipeForm({ id }) {
     const navigate = useNavigate();
     const isEditMode = Boolean(id);
+    const fileInput = useRef(null);
 
     const [title, setTitle] = useState('');
-    const [categoryId, setCategoryId] = useState(CATEGORIES[0]?._id || '');
+    const [description, setDescription] = useState('');
+    const [categoryId, setCategoryId] = useState('');
+    const [categories, setCategories] = useState([]);
     const [cookTime, setCookTime] = useState(30);
     const [servings, setServings] = useState(2);
-    const [difficulty, setDifficulty] = useState(DIFFICULTIES[0] || 'Dễ');
+    const [difficulty, setDifficulty] = useState(DIFFICULTIES[0]);
     const [thumbnail, setThumbnail] = useState('');
+    const [imageFile, setImageFile] = useState(null);
+    const [previewURL, setPreviewURL] = useState('');
 
     const [ingredients, setIngredients] = useState([
         { name: '', quantity: '', unit: 'gram' }
@@ -39,51 +61,98 @@ export default function RecipeFormPage() {
 
     const [error, setError] = useState('');
     const [imageError, setImageError] = useState('');
+    const [isLoading, setIsLoading] = useState(true);
+    const [loadError, setLoadError] = useState('');
+    const [isSaving, setIsSaving] = useState(false);
 
     const handleImageUpload = (e) => {
         const file = e.target.files[0];
-        if (!file) return;
+        if (!file) {
+            setImageFile(null);
+            setImageError('');
+            return;
+        }
 
         const check = validateImageFile(file);
         if (!check.valid) {
             setImageError(check.message);
+            setImageFile(null);
             e.target.value = '';
             return;
         }
 
         setImageError('');
-        const previewUrl = URL.createObjectURL(file);
-        setThumbnail(previewUrl);
+        setImageFile(file);
     };
 
+    const handleImageURLChange = (e) => {
+        setThumbnail(e.target.value);
+        setImageFile(null);
+        setImageError('');
+        if (fileInput.current) fileInput.current.value = '';
+    };
 
     useEffect(() => {
-        if (isEditMode) {
-            const existing = MOCK_RECIPES.find((r) => r._id === id);
-            if (existing) {
-                setTitle(existing.title);
-                setCategoryId(existing.category?._id || '');
-                setCookTime(existing.cookTime);
-                setServings(existing.servings);
-                setDifficulty(existing.difficulty);
-                setThumbnail(existing.thumbnail || '');
-                setIngredients(
-                    existing.ingredients?.length > 0
-                        ? existing.ingredients.map((i) => ({ ...i }))
-                        : [{ name: '', quantity: '', unit: 'gram' }]
-                );
-                setSteps(
-                    existing.steps?.length > 0
-                        ? existing.steps.map((s) => ({
-                            instruction: s.instruction || '',
-                            timerMinutes: s.timerMinutes || 0,
-                            imageUrl: s.imageUrl || ''
-                        }))
-                        : [{ instruction: '', timerMinutes: 0, imageUrl: '' }]
-                );
+        if (!imageFile) {
+            setPreviewURL('');
+            return;
+        }
+        const url = URL.createObjectURL(imageFile);
+        setPreviewURL(url);
+        return () => URL.revokeObjectURL(url);
+    }, [imageFile]);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        const { signal } = controller;
+
+        async function loadForm() {
+            try {
+                const [{ data: categoryList }, result] = await Promise.all([
+                    adminApi.getCategories(signal),
+                    id ? recipeApi.getMineById(id, signal) : null
+                ]);
+                if (signal.aborted) return;
+
+                setCategories(categoryList);
+                setCategoryId(categoryList[0]?._id || '');
+                if (result) {
+                    const { data: existing } = result;
+                    const existingCategoryId = existing.categoryId?._id ?? existing.categoryId;
+                    setTitle(existing.title);
+                    setDescription(existing.description || '');
+                    setCategoryId(categoryList.find((category) => category._id === existingCategoryId)?._id || '');
+                    setCookTime(existing.cookingTime);
+                    setServings(existing.servings);
+                    setDifficulty(existing.difficulty);
+                    setThumbnail(existing.imageUrl || '');
+                    if (existing.ingredient?.length) {
+                        setIngredients(existing.ingredient.map((item) => ({
+                            name: item.name,
+                            quantity: item.amount,
+                            unit: item.unit
+                        })));
+                    }
+                    if (existing.steps?.length) {
+                        setSteps(existing.steps.map((step) => ({
+                            instruction: step.name,
+                            timerMinutes: step.amount,
+                            imageUrl: step.imageUrl || ''
+                        })));
+                    }
+                }
+            } catch (err) {
+                if (!signal.aborted) {
+                    setLoadError(err.response?.data?.message || 'Chưa thể tải thông tin công thức.');
+                }
+            } finally {
+                if (!signal.aborted) setIsLoading(false);
             }
         }
-    }, [id, isEditMode]);
+
+        loadForm();
+        return () => controller.abort();
+    }, [id]);
 
     const handleAddIngredient = () => {
         setIngredients((prev) => [...prev, { name: '', quantity: '', unit: 'gram' }]);
@@ -115,12 +184,17 @@ export default function RecipeFormPage() {
         );
     };
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
+        if (isSaving) return;
         setError('');
 
         if (!title.trim()) {
             setError('Vui lòng nhập tên món ăn.');
+            return;
+        }
+        if (!description.trim() || !categoryId) {
+            setError('Vui lòng nhập mô tả và chọn loại món.');
             return;
         }
 
@@ -138,34 +212,60 @@ export default function RecipeFormPage() {
             return;
         }
 
-        const payload = {
-            title: title.trim(),
-            categoryId,
-            cookTime: Number(cookTime),
-            servings: Number(servings),
-            difficulty,
-            thumbnail: thumbnail.trim() || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800',
-            ingredients: validIngredients.map((i) => ({
-                name: i.name.trim().toLowerCase(),
-                quantity: Number(i.quantity),
-                unit: i.unit
-            })),
-            steps: validSteps.map((s, idx) => ({
-                stepNumber: idx + 1,
-                instruction: s.instruction.trim(),
-                timerMinutes: Number(s.timerMinutes) || 0,
-                imageUrl: s.imageUrl.trim()
-            }))
-        };
+        if (imageError) return;
+        if ((!imageFile && !isValidImageURL(thumbnail.trim())) ||
+            validSteps.some((step) => !isValidImageURL(step.imageUrl.trim()))) {
+            setError('Vui lòng nhập địa chỉ ảnh HTTP hoặc HTTPS hợp lệ.');
+            return;
+        }
 
-        console.log('Dữ liệu công thức gửi đi:', payload);
-        alert(
-            isEditMode
-                ? 'Cập nhật công thức thành công!'
-                : 'Đăng công thức thành công! Bài viết đang chờ Admin duyệt.'
-        );
-        navigate('/my-recipes');
+        setIsSaving(true);
+        try {
+            let imageUrl = thumbnail.trim() || DEFAULT_COVER;
+            if (imageFile) {
+                const uploaded = await recipeApi.uploadImage(imageFile);
+                imageUrl = uploaded.imageUrl;
+                setThumbnail(imageUrl);
+                setImageFile(null);
+                if (fileInput.current) fileInput.current.value = '';
+            }
+
+            const payload = {
+                title: title.trim(),
+                description: description.trim(),
+                categoryId,
+                cookingTime: Number(cookTime),
+                servings: Number(servings),
+                difficulty,
+                imageUrl,
+                ingredient: validIngredients.map((item) => ({
+                    name: item.name.trim().toLowerCase().normalize('NFC'),
+                    amount: Number(item.quantity),
+                    unit: item.unit
+                })),
+                steps: validSteps.map((step) => ({
+                    name: step.instruction.trim(),
+                    amount: Number(step.timerMinutes) || 0,
+                    imageUrl: step.imageUrl.trim()
+                }))
+            };
+
+            if (isEditMode) await recipeApi.update(id, payload);
+            else await recipeApi.create(payload);
+
+            const recipeNotice = isEditMode
+                ? 'Đã cập nhật công thức.'
+                : 'Đã gửi công thức. Bài viết đang chờ quản trị viên duyệt.';
+            navigate('/my-recipes', { state: { recipeNotice } });
+        } catch (err) {
+            setError(err.response?.data?.message || 'Chưa thể lưu công thức. Vui lòng thử lại.');
+        } finally {
+            setIsSaving(false);
+        }
     };
+
+    const coverURL = thumbnail.trim();
+    const previewImage = previewURL || (coverURL && isValidImageURL(coverURL) && resolveMediaURL(coverURL));
 
     return (
         <div style={styles.container}>
@@ -178,15 +278,20 @@ export default function RecipeFormPage() {
                 </button>
             </div>
 
-            {error && <div style={styles.errorBox}>{error}</div>}
+            {isLoading && <p role="status">Đang tải thông tin công thức…</p>}
+            {(loadError || error) && <div role="alert" style={styles.errorBox}>{loadError || error}</div>}
+            {!isLoading && !loadError && !categories.length && (
+                <p role="alert" style={styles.errorBox}>Chưa có loại món. Quản trị viên cần tạo loại món trước.</p>
+            )}
 
-            <form onSubmit={handleSubmit} style={styles.form}>
+            {!isLoading && !loadError && <form onSubmit={handleSubmit} style={styles.form}>
                 <section style={styles.card}>
                     <h2 style={styles.sectionTitle}>1. Thông tin chung</h2>
 
                     <div style={styles.fieldGroup}>
-                        <label style={styles.label}>Tên món ăn *</label>
+                        <label htmlFor="recipe-title" style={styles.label}>Tên món ăn *</label>
                         <input
+                            id="recipe-title"
                             type="text"
                             placeholder="Ví dụ: Thịt kho tàu trứng cút"
                             value={title}
@@ -195,15 +300,30 @@ export default function RecipeFormPage() {
                         />
                     </div>
 
+                    <div style={styles.fieldGroup}>
+                        <label htmlFor="recipe-description" style={styles.label}>Mô tả món ăn *</label>
+                        <textarea
+                            id="recipe-description"
+                            rows={3}
+                            value={description}
+                            onChange={(e) => setDescription(e.target.value)}
+                            style={{ ...styles.input, fontFamily: 'inherit' }}
+                        />
+                    </div>
+
                     <div style={styles.grid4}>
                         <div style={styles.fieldGroup}>
-                            <label style={styles.label}>Loại món</label>
+                            <label htmlFor="recipe-category" style={styles.label}>Loại món</label>
                             <select
+                                id="recipe-category"
                                 value={categoryId}
                                 onChange={(e) => setCategoryId(e.target.value)}
                                 style={styles.input}
                             >
-                                {CATEGORIES.map((cat) => (
+                                {!categories.some((category) => category._id === categoryId) && (
+                                    <option value="">Chọn loại món</option>
+                                )}
+                                {categories.map((cat) => (
                                     <option key={cat._id} value={cat._id}>
                                         {cat.name}
                                     </option>
@@ -212,8 +332,9 @@ export default function RecipeFormPage() {
                         </div>
 
                         <div style={styles.fieldGroup}>
-                            <label style={styles.label}>Độ khó</label>
+                            <label htmlFor="recipe-difficulty" style={styles.label}>Độ khó</label>
                             <select
+                                id="recipe-difficulty"
                                 value={difficulty}
                                 onChange={(e) => setDifficulty(e.target.value)}
                                 style={styles.input}
@@ -227,10 +348,12 @@ export default function RecipeFormPage() {
                         </div>
 
                         <div style={styles.fieldGroup}>
-                            <label style={styles.label}>Thời gian nấu (phút)</label>
+                            <label htmlFor="recipe-time" style={styles.label}>Thời gian nấu (phút)</label>
                             <input
+                                id="recipe-time"
                                 type="number"
                                 min="1"
+                                required
                                 value={cookTime}
                                 onChange={(e) => setCookTime(e.target.value)}
                                 style={styles.input}
@@ -238,11 +361,13 @@ export default function RecipeFormPage() {
                         </div>
 
                         <div style={styles.fieldGroup}>
-                            <label style={styles.label}>Khẩu phần (người)</label>
+                            <label htmlFor="recipe-servings" style={styles.label}>Khẩu phần (người)</label>
                             <input
+                                id="recipe-servings"
                                 type="number"
                                 min="1"
                                 max="20"
+                                required
                                 value={servings}
                                 onChange={(e) => setServings(e.target.value)}
                                 style={styles.input}
@@ -251,31 +376,37 @@ export default function RecipeFormPage() {
                     </div>
 
                     <div style={styles.fieldGroup}>
-                        <label style={styles.label}>Link ảnh bìa món ăn (URL)</label>
+                        <label htmlFor="recipe-cover-url" style={styles.label}>Link ảnh bìa món ăn (URL)</label>
                         <input
-                            type="url"
+                            id="recipe-cover-url"
+                            type="text"
+                            inputMode="url"
                             placeholder="https://..."
                             value={thumbnail}
-                            onChange={(e) => setThumbnail(e.target.value)}
+                            onChange={handleImageURLChange}
+                            disabled={isSaving}
                             style={styles.input}
                         />
                     </div>
                     <div style={styles.fieldGroup}>
-                        <label style={styles.label}>Hoặc tải ảnh từ máy tính (JPG, PNG, WEBP — tối đa 2MB)</label>
+                        <label htmlFor="recipe-cover-file" style={styles.label}>Hoặc tải ảnh từ máy tính (JPG, PNG, WEBP, tối đa 2 MB)</label>
                         <input
+                            id="recipe-cover-file"
+                            ref={fileInput}
                             type="file"
                             accept="image/jpeg,image/png,image/webp"
                             onChange={handleImageUpload}
+                            disabled={isSaving}
                             style={styles.input}
                         />
                         {imageError && (
-                            <span style={{ color: '#dc2626', fontSize: '13px', marginTop: '4px' }}>
+                            <span role="alert" style={{ color: '#dc2626', fontSize: '13px', marginTop: '4px' }}>
                                 ⚠️ {imageError}
                             </span>
                         )}
-                        {thumbnail && (
+                        {previewImage && (
                             <img
-                                src={thumbnail}
+                                src={previewImage}
                                 alt="Xem trước ảnh bìa"
                                 style={{ width: '220px', height: '140px', objectFit: 'cover', borderRadius: '10px', marginTop: '8px', border: '1px solid #e5e7eb' }}
                             />
@@ -315,6 +446,7 @@ export default function RecipeFormPage() {
                                     onChange={(e) => handleIngredientChange(index, 'unit', e.target.value)}
                                     style={{ ...styles.input, flex: 1 }}
                                 >
+                                    {!STANDARD_UNITS.includes(ing.unit) && <option value={ing.unit}>{ing.unit}</option>}
                                     {STANDARD_UNITS.map((u) => (
                                         <option key={u} value={u}>
                                             {u}
@@ -386,7 +518,8 @@ export default function RecipeFormPage() {
                                     <div style={{ flex: 2 }}>
                                         <label style={styles.smallLabel}>Link ảnh minh họa bước (tùy chọn)</label>
                                         <input
-                                            type="url"
+                                            type="text"
+                                            inputMode="url"
                                             placeholder="https://..."
                                             value={step.imageUrl}
                                             onChange={(e) => handleStepChange(index, 'imageUrl', e.target.value)}
@@ -400,11 +533,11 @@ export default function RecipeFormPage() {
                 </section>
 
                 <div style={styles.submitRow}>
-                    <button type="submit" style={styles.submitBtn}>
-                        {isEditMode ? '💾 Lưu thay đổi' : '🚀 Đăng công thức'}
+                    <button type="submit" disabled={isSaving || !categories.length} style={styles.submitBtn}>
+                        {isSaving ? 'Đang lưu…' : isEditMode ? '💾 Lưu thay đổi' : '🚀 Đăng công thức'}
                     </button>
                 </div>
-            </form>
+            </form>}
         </div>
     );
 }

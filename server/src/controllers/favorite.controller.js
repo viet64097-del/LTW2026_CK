@@ -4,7 +4,8 @@ const Recipe = require("../../models/Recipe");
 const favoritesToPopulate = {
   path: "favorites",
   match: { status: "approved" },
-  select: "title imageUrl cookingTime difficulty averageRating reviewCount",
+  select: "title imageUrl cookingTime difficulty averageRating reviewCount categoryId",
+  populate: { path: "categoryId", select: "name" },
 };
 
 exports.listFavorites = async (req, res, next) => {
