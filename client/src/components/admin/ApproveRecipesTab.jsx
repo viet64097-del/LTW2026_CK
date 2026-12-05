@@ -9,6 +9,7 @@ export default function ApproveRecipesTab() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [updateError, setUpdateError] = useState('');
+  const [updateNotice, setUpdateNotice] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -31,11 +32,17 @@ export default function ApproveRecipesTab() {
   const handleUpdateStatus = async (id, newStatus) => {
     setSaving(true);
     setUpdateError('');
+    setUpdateNotice('');
     try {
       const { data } = await adminApi.updateRecipeStatus(id, newStatus);
       setRecipes((previous) => previous.map((recipe) => (
         recipe._id === id ? { ...recipe, status: data.status } : recipe
       )));
+      setUpdateNotice(
+        data.status === 'approved'
+          ? 'Đã duyệt công thức và hiển thị trên trang chủ.'
+          : 'Đã từ chối công thức.'
+      );
     } catch (error) {
       setUpdateError(error.response?.data?.message || 'Không cập nhật được trạng thái công thức.');
     } finally {
@@ -45,6 +52,8 @@ export default function ApproveRecipesTab() {
 
   const filteredList = recipes.filter((r) => r.status === filterStatus);
   const pendingCount = recipes.filter((r) => r.status === 'pending').length;
+  const approvedCount = recipes.filter((r) => r.status === 'approved').length;
+  const hiddenCount = recipes.filter((r) => r.status === 'hidden').length;
 
   if (loading) return <p role="status">Đang tải công thức…</p>;
   if (loadError) return <p role="alert">{loadError}</p>;
@@ -52,6 +61,7 @@ export default function ApproveRecipesTab() {
   return (
     <div>
       {updateError && <p role="alert">{updateError}</p>}
+      {updateNotice && <p role="status" style={styles.noticeBox}>{updateNotice}</p>}
       {saving && <p role="status">Đang lưu trạng thái công thức…</p>}
       <div style={styles.filterRow}>
         <button
@@ -76,7 +86,7 @@ export default function ApproveRecipesTab() {
             color: filterStatus === 'approved' ? '#fff' : '#374151'
           }}
         >
-          ✓ Đã duyệt
+          ✓ Đã duyệt ({approvedCount})
         </button>
         <button
           type="button"
@@ -88,7 +98,7 @@ export default function ApproveRecipesTab() {
             color: filterStatus === 'hidden' ? '#fff' : '#374151'
           }}
         >
-          ✕ Đã từ chối
+          ✕ Đã từ chối ({hiddenCount})
         </button>
       </div>
 
@@ -142,6 +152,7 @@ export default function ApproveRecipesTab() {
 }
 
 const styles = {
+  noticeBox: { padding: '10px 14px', backgroundColor: '#ecfdf5', color: '#047857', borderRadius: '8px', marginBottom: '14px', fontSize: '14px', fontWeight: 500 },
   filterRow: { display: 'flex', gap: '10px', marginBottom: '18px', flexWrap: 'wrap' },
   filterBtn: { padding: '8px 14px', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '13px' },
   emptyBox: { textAlign: 'center', padding: '40px', backgroundColor: '#f9fafb', borderRadius: '12px', border: '1px dashed #d1d5db', color: '#6b7280' },

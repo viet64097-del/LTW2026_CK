@@ -27,7 +27,7 @@ exports.listRecipes = async (req, res, next) => {
     }
 
     const recipes = await populateRecipeForReview(Recipe.find(status ? { status } : {}))
-      .sort({ createdAt: 1, _id: 1 });
+      .sort({ createdAt: -1, _id: -1 });
     res.json({ data: recipes });
   } catch (error) {
     next(error);
@@ -59,7 +59,7 @@ exports.updateRecipeStatus = async (req, res, next) => {
     const recipe = await Recipe.findByIdAndUpdate(
       req.params.id,
       { status },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
 
     if (!recipe) {
@@ -95,7 +95,7 @@ exports.updateReviewVisibility = async (req, res, next) => {
     const review = await Review.findByIdAndUpdate(
       req.params.id,
       { $set: { isHidden } },
-      { new: true }
+      { returnDocument: "after" }
     );
     if (!review) {
       return res.status(404).json({ message: "Không tìm thấy đánh giá" });

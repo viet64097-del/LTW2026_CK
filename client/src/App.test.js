@@ -11,6 +11,7 @@ import { getGroceryList, getWeekDays } from './utils/mealPlan';
 jest.mock('./api/axiosClient', () => ({
   get: jest.fn(),
   post: jest.fn(),
+  patch: jest.fn(),
   delete: jest.fn()
 }));
 
@@ -41,11 +42,13 @@ function renderPage(path) {
 }
 
 beforeEach(() => {
+  window.scrollTo = jest.fn();
   axiosClient.get.mockReset().mockImplementation(async () => ({
     data: [],
     pagination: { total: 0, totalPages: 0 }
   }));
   axiosClient.post.mockReset();
+  axiosClient.patch.mockReset();
   axiosClient.delete.mockReset();
   localStorage.clear();
 });
@@ -330,4 +333,71 @@ test('saves a real recipe favorite and posts a member review through the API', a
   fireEvent.click(screen.getByRole('button', { name: 'Gửi đánh giá' }));
   expect(await screen.findByText('Món này dễ nấu')).toBeVisible();
   expect(axiosClient.post).toHaveBeenCalledWith('/recipes/recipe-1/reviews', { rating: 4, comment: 'Món này dễ nấu' });
+});
+
+test('approves a pending recipe in admin dashboard and displays it on the homepage', async () => {
+  const adminUser = { _id: 'admin-1', name: 'Quản trị viên', email: 'admin@example.com', role: 'admin', favorites: [] };
+  const pendingRecipe = { ...catalogRecipe, _id: 'recipe-pending', title: 'Bánh mì chảo', status: 'pending' };
+  let approvedRecipes = [];
+
+  localStorage.setItem('auth', JSON.stringify({ user: adminUser, token: session.token }));
+  axiosClient.get.mockImplementation(async (path) => {
+    if (path === '/admin/recipes') return { data: [pendingRecipe] };
+    if (path === '/recipes') return { data: approvedRecipes, pagination: { total: approvedRecipes.length, totalPages: 1 } };
+    return { data: [] };
+  });
+  axiosClient.patch.mockImplementationOnce(async () => {
+    approvedRecipes = [{ ...pendingRecipe, status: 'approved' }];
+    return { data: { ...pendingRecipe, status: 'approved' } };
+  });
+
+  renderPage('/admin/approve');
+  expect(await screen.findByRole('link', { name: 'Bánh mì chảo' })).toBeVisible();
+
+  fireEvent.click(screen.getByRole('button', { name: /duyệt bài/i }));
+  expect(await screen.findByText(/đã duyệt công thức và hiển thị trên trang chủ/i)).toBeVisible();
+  expect(axiosClient.patch).toHaveBeenCalledWith('/admin/recipes/recipe-pending/status', { status: 'approved' });
+
+  fireEvent.click(screen.getByRole('link', { name: 'Khám phá' }));
+  expect(await screen.findByRole('link', { name: 'Bánh mì chảo' })).toBeVisible();
+});
+
+test('hides a review in admin moderation so it is excluded on the recipe detail page', async () => {
+  const adminUser = { _id: 'admin-1', name: 'Quản trị viên', email: 'admin@example.com', role: 'admin', favorites: [] };
+  const reviewRecord = {
+    _id: 'review-1',
+    recipeId: { _id: catalogRecipe._id, title: catalogRecipe.title },
+    userId: { _id: 'account-1', name: 'Nguyễn An' },
+    rating: 4,
+    comment: 'Bình luận cần ẩn',
+    isHidden: false,
+    createdAt: '2026-12-05T00:00:00Z'
+  };
+  let visibleReviews = [reviewRecord];
+
+  localStorage.setItem('auth', JSON.stringify({ user: adminUser, token: session.token }));
+  axiosClient.get.mockImplementation(async (path) => {
+    if (path === '/admin/recipes') return { data: [catalogRecipe] };
+    if (path === '/admin/reviews') return { data: [reviewRecord] };
+    if (path === `/recipes/${catalogRecipe._id}`) return { data: catalogRecipe };
+    if (path === `/recipes/${catalogRecipe._id}/reviews`) return { data: visibleReviews };
+    return { data: [] };
+  });
+  axiosClient.patch.mockImplementationOnce(async () => {
+    visibleReviews = [];
+    return { data: { ...reviewRecord, isHidden: true }, averageRating: 0, reviewCount: 0 };
+  });
+
+  renderPage('/admin/approve');
+  fireEvent.click(screen.getByRole('button', { name: /bình luận vi phạm/i }));
+  expect(await screen.findByText('Bình luận cần ẩn')).toBeVisible();
+
+  fireEvent.click(screen.getByRole('button', { name: /ẩn bình luận/i }));
+  expect(await screen.findByText(/đã ẩn bình luận/i)).toBeVisible();
+  expect(axiosClient.patch).toHaveBeenCalledWith('/admin/reviews/review-1/visibility', { isHidden: true });
+
+  fireEvent.click(screen.getByRole('link', { name: new RegExp(catalogRecipe.title) }));
+  expect(await screen.findByRole('heading', { name: catalogRecipe.title })).toBeVisible();
+  expect(await screen.findByRole('heading', { name: /đánh giá & bình luận \(0\)/i })).toBeVisible();
+  expect(screen.queryByText('Bình luận cần ẩn')).not.toBeInTheDocument();
 });

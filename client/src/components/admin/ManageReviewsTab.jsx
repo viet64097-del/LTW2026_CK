@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { adminApi } from '../../api/adminApi';
 
 export default function ManageReviewsTab() {
@@ -109,7 +110,13 @@ export default function ManageReviewsTab() {
                     {'★'.repeat(rev.rating)}
                     {'☆'.repeat(5 - rev.rating)}
                   </span>
-                  <span style={styles.recipeTag}>🍲 {rev.recipeId?.title ?? 'Công thức đã xóa'}</span>
+                  {rev.recipeId?._id ? (
+                    <Link to={`/recipes/${rev.recipeId._id}`} style={{ ...styles.recipeTag, textDecoration: 'none' }}>
+                      🍲 {rev.recipeId.title}
+                    </Link>
+                  ) : (
+                    <span style={styles.recipeTag}>🍲 {rev.recipeId?.title ?? 'Công thức đã xóa'}</span>
+                  )}
                   <span style={styles.dateText}>{new Date(rev.createdAt).toLocaleDateString('vi-VN')}</span>
                 </div>
 

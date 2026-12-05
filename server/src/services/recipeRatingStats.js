@@ -28,9 +28,12 @@ async function refreshRecipeRatingStats(recipeId) {
     } : emptyStats;
 
     // Retry if another request already refreshed the recipe's rating totals.
+    const currentVersion = recipe.reviewStatsVersion;
+    const versionFilter = currentVersion === undefined ? { $exists: false } : currentVersion;
+    const nextVersion = typeof currentVersion === "number" ? currentVersion + 1 : 1;
     const { matchedCount } = await Recipe.updateOne(
-      { _id: recipeId, reviewStatsVersion: recipe.reviewStatsVersion ?? { $exists: false } },
-      { $set: stats, $inc: { reviewStatsVersion: 1 } }
+      { _id: recipeId, reviewStatsVersion: versionFilter },
+      { $set: { ...stats, reviewStatsVersion: nextVersion } }
     );
     if (matchedCount) return stats;
   }
