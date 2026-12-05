@@ -98,7 +98,7 @@ export default function SearchByIngredientPage() {
       ) : result.recipes.length === 0 ? (
         <div style={styles.emptyBox}>
           <p style={{ margin: 0, color: '#6b7280', fontSize: '15px' }}>
-            Chưa có công thức nào sử dụng các nguyên liệu: <strong>{selectedIngredients.join(', ')}</strong>.
+            Chưa tìm thấy món nào dùng ít nhất một nguyên liệu đã chọn.
           </p>
         </div>
       ) : (

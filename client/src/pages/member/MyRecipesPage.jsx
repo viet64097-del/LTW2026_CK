@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
 import { favoriteApi } from '../../api/favoriteApi';
 import { recipeApi } from '../../api/recipeApi';
+import ActionDialog from '../../components/common/ActionDialog';
 import { setFavorite } from '../../redux/authSlice';
 import { toRecipe } from '../../utils/recipeData';
 
@@ -13,7 +14,8 @@ const RECIPE_STATUS = {
 };
 
 export default function MyRecipesPage() {
-  const { state } = useLocation();
+  const { pathname, search, hash, state } = useLocation();
+  const navigate = useNavigate();
   const dispatch = useDispatch();
   const { token, user } = useSelector((state) => state.auth);
 
@@ -57,6 +59,10 @@ export default function MyRecipesPage() {
     setActionError('');
     setIsLoading(true);
     setActiveTab(tab);
+  };
+
+  const dismissRecipeCreated = () => {
+    navigate({ pathname, search, hash }, { replace: true, state: { ...state, recipeCreated: false } });
   };
 
   const handleDeleteRecipe = async (recipe) => {
@@ -105,6 +111,15 @@ export default function MyRecipesPage() {
       </div>
 
       {state?.recipeNotice && <p role="status" style={styles.notice}>{state.recipeNotice}</p>}
+      {state?.recipeCreated && (
+        <ActionDialog
+          title="Đăng công thức thành công"
+          confirmLabel="Đã hiểu"
+          onConfirm={dismissRecipeCreated}
+        >
+          Công thức đã được lưu và đang chờ quản trị viên duyệt.
+        </ActionDialog>
+      )}
       <div style={styles.tabBar}>
         <button
           type="button"

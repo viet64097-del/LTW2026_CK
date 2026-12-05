@@ -88,4 +88,26 @@ const recipeSchema = new mongoose.Schema(
     }
 );
 
+function normalizeLegacyFields(recipe) {
+    if (!recipe.ingredient?.length && Array.isArray(recipe.ingredients)) {
+        recipe.ingredient = recipe.ingredients.map(({ quantity, ...ingredient }) => ({
+            ...ingredient,
+            amount: ingredient.amount ?? quantity
+        }));
+    }
+
+    if (Array.isArray(recipe.steps)) {
+        recipe.steps = recipe.steps.map((step) => ({
+            ...step,
+            name: step.name ?? step.instruction,
+            amount: step.amount ?? step.timerMinutes ?? 0
+        }));
+    }
+
+    return recipe;
+}
+
+recipeSchema.set('toJSON', { transform: (_document, recipe) => normalizeLegacyFields(recipe) });
+recipeSchema.statics.normalizeLegacyFields = normalizeLegacyFields;
+
 module.exports = mongoose.model('Recipe', recipeSchema);

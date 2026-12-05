@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import React, { useState, useEffect, useLayoutEffect } from 'react';
+import { useParams, useNavigate, useNavigationType, Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { adminApi } from '../../api/adminApi';
 import { recipeApi } from '../../api/recipeApi';
@@ -11,9 +11,14 @@ import { toRecipe } from '../../utils/recipeData';
 export default function RecipeDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const navigationType = useNavigationType();
   const { token, user } = useSelector((state) => state.auth);
   const role = user?.role;
   const [result, setResult] = useState(null);
+
+  useLayoutEffect(() => {
+    if (navigationType !== 'POP') window.scrollTo(0, 0);
+  }, [id, navigationType]);
 
   useEffect(() => {
     const controller = new AbortController();
