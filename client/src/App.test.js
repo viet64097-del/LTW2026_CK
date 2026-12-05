@@ -4,8 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
 import App from './App';
 import axiosClient from './api/axiosClient';
-import authReducer from './redux/authSlice';
-import { getWeekDays } from './utils/mealPlan';
+import authReducer, { loginSuccess } from './redux/authSlice';
+import mealPlanReducer, { loadWeekPlan, saveWeekPlan } from './redux/mealPlanSlice';
+import { getGroceryList, getWeekDays } from './utils/mealPlan';
 
 jest.mock('./api/axiosClient', () => ({
   get: jest.fn(),
@@ -34,7 +35,7 @@ const catalogRecipe = {
 
 function renderPage(path) {
   window.history.replaceState(null, '', path);
-  const store = configureStore({ reducer: { auth: authReducer } });
+  const store = configureStore({ reducer: { auth: authReducer, mealPlan: mealPlanReducer } });
   render(<Provider store={store}><App /></Provider>);
   return { store };
 }
@@ -59,19 +60,45 @@ test('shows approved catalog recipes loaded from the API', async () => {
   expect(await screen.findByRole('link', { name: catalogRecipe.title })).toHaveAttribute('href', '/recipes/recipe-1');
 });
 
+test('debounces multiple ingredients into one server search', async () => {
+  const matched = ['cà chua', 'cá lóc'];
+  axiosClient.get.mockResolvedValue({
+    data: [{ ...catalogRecipe, matchedIngredientNames: matched }],
+    pagination: { total: 1, totalPages: 1 }
+  });
+  renderPage('/search-ingredients');
+  fireEvent.click(screen.getByRole('button', { name: '+ cà chua' }));
+  fireEvent.click(screen.getByRole('button', { name: '+ cá lóc' }));
+
+  expect(axiosClient.get).not.toHaveBeenCalled();
+  expect(await screen.findByRole('link', { name: catalogRecipe.title })).toBeVisible();
+  expect(axiosClient.get).toHaveBeenCalledTimes(1);
+  expect(axiosClient.get).toHaveBeenCalledWith('/recipes/search/ingredients', expect.objectContaining({
+    params: { page: 1, ingredients: matched.join(',') }
+  }));
+});
+
 test('saves a meal to the current week through the API', async () => {
   const user = { ...session.user, _id: session.user.id };
   const weekStart = getWeekDays()[0].date;
+  const meal = { _id: 'meal-1', date: `${weekStart}T00:00:00.000Z`, mealType: 'breakfast' };
+  let savedMeals = [];
   localStorage.setItem('auth', JSON.stringify({ user, token: session.token }));
   axiosClient.get.mockImplementation(async (path) => {
     if (path === '/recipes') return { data: [catalogRecipe], pagination: { totalPages: 1 } };
+    if (path === '/meal-plans') return { data: savedMeals };
     return { data: [] };
   });
-  axiosClient.post.mockResolvedValueOnce({
-    data: { _id: 'meal-1', date: `${weekStart}T00:00:00.000Z`, mealType: 'breakfast' }
+  axiosClient.post.mockImplementationOnce(async () => {
+    savedMeals = [{ ...meal, recipeId: catalogRecipe }];
+    return { data: { ...meal, recipeId: catalogRecipe._id } };
+  });
+  axiosClient.delete.mockImplementationOnce(async () => {
+    savedMeals = [];
+    return {};
   });
 
-  renderPage('/meal-planner');
+  const { store } = renderPage('/meal-planner');
   const addButton = screen.getAllByRole('button', { name: '+ Chọn món' })[0];
   await waitFor(() => expect(addButton).toBeEnabled());
   fireEvent.click(addButton);
@@ -83,6 +110,63 @@ test('saves a meal to the current week through the API', async () => {
   expect(axiosClient.post).toHaveBeenCalledWith('/meal-plans', {
     recipeId: catalogRecipe._id, mealType: 'breakfast', date: weekStart
   });
+  await waitFor(() => {
+    expect(store.getState().mealPlan).toMatchObject({
+      accountId: user._id,
+      weekStart,
+      entries: [{ _id: meal._id, recipe: { _id: catalogRecipe._id } }],
+      loadRequestId: null
+    });
+  });
+  expect(screen.getByText('2 quả')).toBeVisible();
+  expect(axiosClient.get.mock.calls.filter(([path]) => path === '/meal-plans')).toHaveLength(2);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Bỏ món này' }));
+  expect(axiosClient.delete).toHaveBeenCalledWith('/meal-plans/meal-1');
+  await waitFor(() => expect(screen.queryByRole('link', { name: catalogRecipe.title })).not.toBeInTheDocument());
+  expect(store.getState().mealPlan.entries).toEqual([]);
+});
+
+test('ignores delayed meal-plan results from a different account or week', () => {
+  const oldWeek = { accountId: 'account-1', weekStart: '2026-11-23' };
+  const currentWeek = { accountId: 'account-1', weekStart: '2026-11-30' };
+  const newAccountWeek = { accountId: 'account-2', weekStart: currentWeek.weekStart };
+  const change = { ...currentWeek, change: { type: 'clear' } };
+  const currentMeals = [{ _id: 'meal-2' }];
+  const newAccountMeals = [{ _id: 'meal-3' }];
+
+  let plan = mealPlanReducer(undefined, loadWeekPlan.pending('old-week-load', oldWeek));
+  plan = mealPlanReducer(plan, loadWeekPlan.pending('current-week-load', currentWeek));
+  plan = mealPlanReducer(plan, loadWeekPlan.fulfilled([], 'old-week-load', oldWeek));
+  expect(plan.loadRequestId).toBe('current-week-load');
+  plan = mealPlanReducer(plan, loadWeekPlan.fulfilled(currentMeals, 'current-week-load', currentWeek));
+  expect(plan.entries).toEqual(currentMeals);
+
+  plan = mealPlanReducer(plan, saveWeekPlan.pending('old-account-save', change));
+  plan = mealPlanReducer(plan, loginSuccess({ user: { id: newAccountWeek.accountId }, token: 'new-token' }));
+  expect(plan.entries).toEqual([]);
+  plan = mealPlanReducer(plan, loadWeekPlan.pending('new-account-load', newAccountWeek));
+  plan = mealPlanReducer(plan, loadWeekPlan.fulfilled(newAccountMeals, 'new-account-load', newAccountWeek));
+  plan = mealPlanReducer(plan, saveWeekPlan.fulfilled(null, 'old-account-save', change));
+  expect(plan).toMatchObject({ ...newAccountWeek, entries: newAccountMeals });
+});
+
+test('combines grocery amounts only for matching ingredient names and units', () => {
+  const entries = [{
+    recipe: { ingredients: [{ name: ' Cà chua ', unit: 'quả', quantity: 2 }] }
+  }, {
+    recipe: {
+      ingredients: [
+        { name: 'CÀ CHUA', unit: ' QUẢ ', quantity: '3' },
+        { name: 'Cà chua', unit: 'gram', quantity: 200 }
+      ]
+    }
+  }, { recipe: null }];
+
+  expect(getGroceryList(entries)).toEqual([
+    { key: 'cà chua\u0000quả', name: 'cà chua', unit: 'quả', quantity: 5 },
+    { key: 'cà chua\u0000gram', name: 'cà chua', unit: 'gram', quantity: 200 }
+  ]);
 });
 
 test('shows the 404 page with a link back home', () => {

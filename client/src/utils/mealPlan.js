@@ -20,20 +20,18 @@ export function getWeekDays(today = new Date()) {
 }
 
 export function getGroceryList(entries) {
-  const items = new Map();
-
-  for (const { recipe } of entries) {
-    for (const ingredient of recipe?.ingredients ?? []) {
+  const items = entries.flatMap(({ recipe }) => recipe?.ingredients ?? [])
+    .reduce((grouped, ingredient) => {
       const name = ingredient.name?.trim().toLowerCase();
       const unit = ingredient.unit?.trim();
-      if (!name || !unit) continue;
+      if (!name || !unit) return grouped;
 
       const key = `${name}\u0000${unit.toLowerCase()}`;
-      const item = items.get(key) ?? { key, name, unit, quantity: 0 };
+      const item = grouped.get(key) ?? { key, name, unit, quantity: 0 };
       item.quantity += Number(ingredient.quantity) || 0;
-      items.set(key, item);
-    }
-  }
+      grouped.set(key, item);
+      return grouped;
+    }, new Map());
 
   return [...items.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi'));
 }

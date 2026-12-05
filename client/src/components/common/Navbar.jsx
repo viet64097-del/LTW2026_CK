@@ -3,6 +3,7 @@ import { NavLink, Link, useNavigate } from 'react-router-dom';
 import { useSelector, useDispatch, useStore } from 'react-redux';
 import { favoriteApi } from '../../api/favoriteApi';
 import { logout, setFavorites } from '../../redux/authSlice';
+import './Navbar.css';
 
 export default function Navbar() {
   const { isAuthenticated, token, user } = useSelector((state) => state.auth);
@@ -44,9 +45,9 @@ export default function Navbar() {
   });
 
   return (
-    <header style={styles.header}>
-      <nav style={styles.navLinks}>
-        <Link to="/" style={styles.logo}>
+    <header className="navbar">
+      <nav aria-label="Điều hướng chính" className="navbar-links">
+        <Link to="/" className="navbar-logo" style={styles.logo}>
           🍳 Sổ Tay Nấu Ăn
         </Link>
         <NavLink to="/" end style={getNavLinkStyle}>
@@ -77,14 +78,14 @@ export default function Navbar() {
         )}
       </nav>
 
-      <div>
+      <div className="navbar-actions">
         {isAuthenticated ? (
-          <div style={styles.userBox}>
+          <div className="navbar-user">
             <span>Xin chào, <strong>{user.name}</strong> ({user.role})</span>
             <button onClick={handleLogout} style={styles.logoutBtn}>Đăng xuất</button>
           </div>
         ) : (
-          <div style={{ display: 'flex', gap: '10px' }}>
+          <div className="navbar-guest">
             <Link to="/login" style={styles.loginBtn}>Đăng nhập</Link>
             <Link to="/register" style={styles.registerBtn}>Đăng ký</Link>
           </div>
@@ -95,18 +96,6 @@ export default function Navbar() {
 }
 
 const styles = {
-  header: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: '14px 32px',
-    backgroundColor: '#ffffff',
-    borderBottom: '1px solid #e5e7eb',
-    position: 'sticky',
-    top: 0,
-    zIndex: 50
-  },
-  navLinks: { display: 'flex', gap: '20px', alignItems: 'center' },
   logo: { fontWeight: 'bold', fontSize: '20px', color: '#ea580c', textDecoration: 'none' },
   createBtn: {
     padding: '6px 12px',
@@ -117,7 +106,6 @@ const styles = {
     textDecoration: 'none',
     fontWeight: 600
   },
-  userBox: { display: 'flex', gap: '12px', alignItems: 'center', fontSize: '14px' },
   logoutBtn: { padding: '6px 12px', cursor: 'pointer', borderRadius: '6px', border: '1px solid #d1d5db', background: '#fff' },
   loginBtn: { padding: '8px 16px', backgroundColor: '#ea580c', color: '#ffffff', borderRadius: '6px', textDecoration: 'none', fontWeight: 600 },
   registerBtn: { padding: '8px 16px', backgroundColor: '#f3f4f6', color: '#374151', borderRadius: '6px', textDecoration: 'none', fontWeight: 600 }
